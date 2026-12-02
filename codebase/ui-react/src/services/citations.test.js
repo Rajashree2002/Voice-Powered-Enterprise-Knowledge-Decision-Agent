@@ -2,6 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { citationHref, citationParts, uniqueCitationSources } from './citations.js'
 
+test('manufacturing reference links accept plain HTTPS sources only', () => {
+  assert.equal(citationHref({ source_url: 'https://www.nist.gov/mep/value-stream-mapping' }),
+    'https://www.nist.gov/mep/value-stream-mapping')
+  assert.equal(new URL(citationHref({ source_url: 'javascript:alert(1)', source: 'Manual.pdf' }),
+    'https://example.test').pathname, '/sources/document')
+})
+
 test('document links preserve exact identity and cited page without accepting arbitrary URLs', () => {
   const link = citationHref({ doc_id: 'doc-123', source: 'Policy & leave.pdf', repository: 'HR', page: 4 })
   const url = new URL(link, 'http://localhost')

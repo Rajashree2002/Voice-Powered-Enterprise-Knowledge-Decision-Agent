@@ -1,12 +1,14 @@
 """Server-side model discovery and OpenRouter generation."""
 import time
 import re
+import logging
 from decimal import Decimal, InvalidOperation
 import httpx
 from fastapi import HTTPException
 from configs.settings import get_settings
 
 OPENROUTER_URL = 'https://openrouter.ai/api/v1'
+logger = logging.getLogger(__name__)
 
 
 def is_answer_model(model):
@@ -87,9 +89,18 @@ class ModelService:
                               for m in await self.openrouter_models() if is_free_model(m) and is_answer_model(m))
             except HTTPException as error:
                 errors.append(error.detail)
+        if self.settings.gemini_api_key.get_secret_value():
+            models.append({'id': self.settings.gemini_text_model, 'name': 'Gemini', 'provider': 'gemini',
+                           'open_weights': False})
         return {'models':models, 'openrouter_configured':self.configured, 'errors':errors}
 
     async def validate(self, provider, model):
+        if provider == 'gemini':
+            if not self.settings.gemini_api_key.get_secret_value():
+                raise HTTPException(503, 'Gemini is not configured on the server.')
+            if model and model != self.settings.gemini_text_model:
+                raise HTTPException(400, 'Choose the configured Gemini model.')
+            return
         if provider != 'openrouter':
             return
         if not self.configured:
@@ -99,8 +110,45 @@ class ModelService:
         if model not in {m['id'] for m in await self.openrouter_models() if is_free_model(m) and is_answer_model(m)}:
             raise HTTPException(400, 'Choose an available free chat model. Safety classifiers, embedding models, and rerankers cannot generate chat answers.')
 
+    async def complete_gemini(self, model, system, prompt):
+        import asyncio
+
+        await self.validate('gemini', model)
+        async with httpx.AsyncClient(timeout=60) as client:
+            try:
+                for delay in (0, 1, 2):
+                    if delay:
+                        await asyncio.sleep(delay)
+                    response = await client.post(
+                        f'https://generativelanguage.googleapis.com/v1beta/models/{self.settings.gemini_text_model}:generateContent',
+                        headers={'x-goog-api-key': self.settings.gemini_api_key.get_secret_value()},
+                        json={'systemInstruction': {'parts': [{'text': system}]},
+                              'contents': [{'role': 'user', 'parts': [{'text': prompt}]}]},
+                    )
+                    if response.status_code not in {502, 503, 504}:
+                        break
+                response.raise_for_status()
+                data = response.json()
+            except (httpx.HTTPError, ValueError) as error:
+                raise HTTPException(502, 'Gemini could not complete the request.') from error
+        candidates = data.get('candidates') or []
+        parts = candidates[0].get('content', {}).get('parts', []) if candidates else []
+        answer = ''.join(part.get('text', '') for part in parts if not part.get('thought')).strip()
+        if not answer:
+            raise HTTPException(502, 'Gemini returned no answer.')
+        return answer
+
     async def complete(self, model, system, prompt):
         await self.validate('openrouter', model)
+        catalog_model = next(m for m in await self.openrouter_models() if m['id'] == model)
+        # Reasoning and the visible answer share this budget on most providers.
+        # 1024 tokens can be consumed entirely before a summary is produced.
+        generation = {'max_tokens': 4096}
+        reasoning = catalog_model.get('reasoning') or {}
+        efforts = reasoning.get('supported_efforts')
+        if ('reasoning' in catalog_model.get('supported_parameters', []) or reasoning) and (
+                not efforts or 'low' in efforts):
+            generation['reasoning'] = {'effort': 'low'}
         keys = self._keys()
         start = self._active_key_index % len(keys)
         messages = {401:'OpenRouter rejected the API key. Update the OpenRouter keys on the server.',
@@ -114,7 +162,7 @@ class ModelService:
                 try:
                     response = await client.post(f'{OPENROUTER_URL}/chat/completions', headers=headers,
                         json={'model':model, 'messages':[{'role':'system','content':system},
-                              {'role':'user','content':prompt}], 'max_tokens':1024,
+                              {'role':'user','content':prompt}], **generation,
                               'temperature':0.1, 'stream':False,
                               'provider':{'allow_fallbacks':False,
                                           'max_price':{'prompt':0,'completion':0,'request':0,'image':0}}})
@@ -128,10 +176,17 @@ class ModelService:
                             'The selected OpenRouter model is unavailable. Try another model.'))
                     else:
                         try:
-                            content = response.json()['choices'][0]['message']['content']
+                            choice = response.json()['choices'][0]
+                            content = choice['message']['content']
                             if isinstance(content,list):
                                 content = ''.join(p.get('text','') for p in content if isinstance(p,dict))
                             if not isinstance(content,str) or not content.strip():
+                                if choice.get('finish_reason') == 'length':
+                                    logger.warning('OpenRouter model %s exhausted its output budget without an answer', model)
+                                    last_error = HTTPException(502,
+                                        'The selected model reached its output limit before producing an answer. Try another model.')
+                                    self._active_key_index = (index + 1) % len(keys)
+                                    continue
                                 raise ValueError('Empty answer')
                             self._active_key_index = index
                             return content.strip()

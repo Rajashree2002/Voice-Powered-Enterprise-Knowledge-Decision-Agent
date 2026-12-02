@@ -118,7 +118,7 @@ class ChatSafetyTests(unittest.IsolatedAsyncioTestCase):
             latency_ms=0, session_id='s', repositories_searched=[], expanded_queries=[], sub_queries=[],
             intent='SEARCH', hyde_used=False, retrieval_transparency=[],
             pipeline_trace=[{'query': 'My colleague called me fucking stupid. How do I report it?'}], pipeline_stats={})
-        with patch.object(main, '_run_chat', AsyncMock(return_value=response)):
+        with patch.object(main, '_configured_chat', AsyncMock(return_value=response)):
             result = await main.chat(main.ChatRequest(query='My colleague called me fucking stupid. How do I report it?'),
                                      SimpleNamespace(user_id='owner'))
         self.assertEqual(result.answer, 'Report this to HR.')

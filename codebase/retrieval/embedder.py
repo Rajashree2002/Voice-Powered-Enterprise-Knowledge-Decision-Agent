@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from functools import lru_cache
+from pathlib import Path
 from typing import List, Optional
 
 import numpy as np
@@ -52,6 +53,8 @@ class EmbeddingService:
             device="cpu",
         )
         self.dim = self.model.get_sentence_embedding_dimension()
+        model_name = Path(settings.embedding_model).name.lower()
+        self.query_prefix = "" if model_name == "bge-m3" else BGE_QUERY_PREFIX
         logger.info(f"Embedding model loaded. Dimension: {self.dim}")
 
         # Optional Redis cache
@@ -96,14 +99,15 @@ class EmbeddingService:
         Checks Redis cache first (session-scoped, 1hr TTL).
         Returns ndarray of shape (dim,).
         """
-        cache_key = self._cache_key(BGE_QUERY_PREFIX + query)
+        model_input = self.query_prefix + query
+        cache_key = self._cache_key(model_input)
         if self._cache_enabled:
             cached = self._redis.get(cache_key)
             if cached:
                 return np.frombuffer(cached, dtype=np.float32)
 
         vec = self.model.encode(
-            BGE_QUERY_PREFIX + query,
+            model_input,
             normalize_embeddings=True,
         )
 

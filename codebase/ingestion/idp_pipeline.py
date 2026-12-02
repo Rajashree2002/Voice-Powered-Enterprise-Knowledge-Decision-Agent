@@ -63,6 +63,7 @@ class Chunk:
     doc_origin: str = "INTERNAL"
     priority_tier: int = 1
     source_file: str = ""
+    source_url: str = ""
     keywords: List[str] = field(default_factory=list)
     hypothetical_questions: List[str] = field(default_factory=list)
     # ── P3: metadata-flow fields (must survive Ingestion -> Qdrant -> Citation) ──

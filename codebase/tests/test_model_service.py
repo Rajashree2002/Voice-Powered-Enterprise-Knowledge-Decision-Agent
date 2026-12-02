@@ -36,6 +36,34 @@ class ModelServiceTests(unittest.IsolatedAsyncioTestCase):
             await self.service.validate('openrouter','missing/model')
         self.assertEqual(error.exception.status_code,400)
 
+    async def test_reasoning_model_has_room_for_visible_answer(self):
+        self.service.openrouter_models.return_value[0].update(
+            supported_parameters=['reasoning'], reasoning={'supported_efforts':['high','low']})
+        client = self.client(httpx.Response(200,json={'choices':[{'finish_reason':'stop',
+            'message':{'content':'Policy summary', 'reasoning':'private reasoning'}}]}))
+        with patch('api.model_service.httpx.AsyncClient',return_value=client):
+            self.assertEqual(await self.service.complete('test/model:free','system','context'),'Policy summary')
+        payload = client.post.call_args.kwargs['json']
+        self.assertEqual(payload['max_tokens'],4096)
+        self.assertEqual(payload['reasoning'],{'effort':'low'})
+
+    async def test_non_reasoning_models_do_not_receive_reasoning_options(self):
+        client = self.client(httpx.Response(200,json={'choices':[{'message':{'content':'Answer'}}]}))
+        with patch('api.model_service.httpx.AsyncClient',return_value=client):
+            await self.service.complete('test/model:free','system','context')
+        self.assertNotIn('reasoning',client.post.call_args.kwargs['json'])
+
+    async def test_reasoning_only_token_limit_error_never_returns_reasoning(self):
+        self.configure_failover()
+        client = self.client(httpx.Response(200,json={'choices':[{'finish_reason':'length',
+            'message':{'content':None, 'reasoning':'private reasoning'}}]}))
+        with patch('api.model_service.httpx.AsyncClient',return_value=client):
+            with self.assertRaises(HTTPException) as error:
+                await self.service.complete('test/model:free','system','context')
+        self.assertEqual(client.post.await_count,2)
+        self.assertIn('output limit',error.exception.detail)
+        self.assertNotIn('private reasoning',error.exception.detail)
+
     def configure_failover(self):
         self.service.settings = self.service.settings.model_copy(update={
             'openrouter_api_keys':SecretStr('first-test-key,second-test-key')})

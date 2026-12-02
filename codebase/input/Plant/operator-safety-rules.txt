@@ -1,0 +1,4 @@
+Plant Operator Safety Rules
+Fictional pilot reference for the demo
+
+Follow the site's approved procedures and notify authorized maintenance staff when a machine fault is unresolved. Record the alarm and equipment ID from the operator display. This demo corpus describes simulated software steps only. Refer to a site-approved procedure for any physical inspection or repair.

@@ -60,7 +60,7 @@ class DashboardAccessTests(unittest.IsolatedAsyncioTestCase):
             session_id='s', repositories_searched=[], expanded_queries=[], sub_queries=[],
             intent='SEARCH', hyde_used=False, retrieval_transparency=[], pipeline_trace=[], pipeline_stats={})
         analytics = MagicMock()
-        with patch.object(main, '_run_chat', AsyncMock(return_value=response)), \
+        with patch.object(main, '_configured_chat', AsyncMock(return_value=response)), \
              patch.object(main, 'analytics_service', analytics):
             await main.chat(main.ChatRequest(query='Synthetic policy question'), SimpleNamespace(user_id='owner'))
         analytics.log_query.assert_called_once()

@@ -4,7 +4,8 @@ from uuid import UUID
 
 ADMIN_ROLES = {'ADMIN', 'IT_ADMIN', 'EXECUTIVE'}
 REPOSITORY_ROLE_MAP = {'HR': ['HR'], 'IT': ['IT'], 'Engineering': ['ENGINEERING'],
-                       'Projects': ['PROJECTS'], 'Finance': ['FINANCE'], 'External': ['EXTERNAL']}
+                       'Projects': ['PROJECTS'], 'Finance': ['FINANCE'], 'External': ['EXTERNAL'],
+                       'Plant': ['PLANT']}
 
 
 def repository_roles(repository):
@@ -50,7 +51,7 @@ def ticket_repository(category):
     category = str(category or '').strip().lower()
     repository = {'hr':'HR','payroll':'HR','leave':'HR','human resources':'HR',
                   'finance':'Finance','billing':'Finance','engineering':'Engineering',
-                  'projects':'Projects','project':'Projects'}.get(category, 'IT')
+                  'projects':'Projects','project':'Projects','plant':'Plant'}.get(category, 'IT')
     return repository
 
 
@@ -59,7 +60,7 @@ TICKET_REPOSITORY_SQL = """(CASE LOWER(TRIM(category))
     WHEN 'hr' THEN 'HR' WHEN 'payroll' THEN 'HR' WHEN 'leave' THEN 'HR'
     WHEN 'human resources' THEN 'HR' WHEN 'finance' THEN 'Finance'
     WHEN 'billing' THEN 'Finance' WHEN 'engineering' THEN 'Engineering'
-    WHEN 'projects' THEN 'Projects' WHEN 'project' THEN 'Projects'
+    WHEN 'projects' THEN 'Projects' WHEN 'project' THEN 'Projects' WHEN 'plant' THEN 'Plant'
     ELSE 'IT' END)"""
 
 TICKET_VISIBLE = f"(:is_admin OR {TICKET_REPOSITORY_SQL} = ANY(CAST(:repositories AS text[])))"

@@ -3,6 +3,7 @@
 Bind only to loopback; publish this gateway through an HTTPS tunnel. Credentials
 are passed in the environment, never URL parameters or command-line arguments.
 """
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -12,8 +13,10 @@ import time
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
+from websockets.exceptions import ConnectionClosed
+from websockets.legacy.client import connect
 
 from api.auth import decode_token, get_current_user
 
@@ -129,6 +132,37 @@ def create_app(username, password, session_key, frontend_dir=None, upstream_tran
         if not index.is_file():
             return Response('Build the frontend before sharing.', status_code=503)
         return FileResponse(index)
+
+    @app.websocket('/api/voice/live')
+    async def proxy_voice(browser: WebSocket):
+        if (browser.headers.get('origin') != f'https://{browser.headers.get("host")}' or
+                not (valid_cookie(browser.cookies.get(COOKIE)) or
+                     basic_matches(browser.headers.get('authorization', '')))):
+            await browser.close(code=1008)
+            return
+        await browser.accept()
+        try:
+            async with connect('ws://127.0.0.1:8000/voice/live', open_timeout=5) as backend:
+                async def relay_audio():
+                    while True:
+                        await backend.send(await browser.receive_text())
+
+                async def relay_responses():
+                    async for frame in backend:
+                        await browser.send_text(frame)
+
+                tasks = [asyncio.create_task(relay_audio()), asyncio.create_task(relay_responses())]
+                try:
+                    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+        except (ConnectionClosed, WebSocketDisconnect, TimeoutError, OSError):
+            pass
+        finally:
+            if browser.application_state.name == 'CONNECTED':
+                await browser.close()
 
     return app
 

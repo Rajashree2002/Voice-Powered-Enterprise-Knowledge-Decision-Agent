@@ -11,6 +11,10 @@ An enterprise-grade RAG platform that goes far beyond generic chatbot RAG. The c
 
 ---
 
+## Gemini and the Plant voice pilot
+
+Open **Voice Copilot** as an administrator or a user with the `PLANT` role. The [pilot setup and demo](docs/plant-voice-pilot.md) covers the key, seed data, maintenance actions, and metrics export. The [submission checklist](docs/gemini-submission-gap-checklist.md) records implementation and verification status.
+
 ## Temporary sharing from this laptop
 
 For OpenRouter credential failover, set `OPENROUTER_API_KEYS` in the ignored
@@ -37,6 +41,12 @@ user IDs or scope parameters cannot enable consolidated statistics.
 Chat history lists only conversations containing both a user query and an
 assistant answer. Message counts exclude model/document selection events, which
 remain in the inline timeline. Context-only drafts do not appear in history.
+Each new saved response keeps its own pipeline trace, retrieval statistics,
+source scores, confidence details, and model selection in the message's
+`retrieval_meta` JSON. Reopening a conversation restores its trace controls.
+Safety and non-document replies record their routing outcome; agent replies
+record their tool steps. Existing messages without traces remain readable,
+but their original execution traces cannot be reconstructed.
 Use the pencil beside a saved chat to rename it; names are owner-scoped and
 persist across later turns.
 
@@ -46,6 +56,10 @@ ID (`resource_type: file`, `resource_name: FILE:<document UUID>`). Approval gran
 only that document: it becomes available in listings, citation links, bundles,
 and chat retrieval without granting its department role or tickets. Pending or
 rejected requests grant no access. Request history displays the filename.
+Bundle creation, editing, and applying a bundle recheck the account's current
+document permissions on the server. Developers can select Engineering and
+Projects documents, plus individually approved files. The bundle repository
+filter lists only repositories represented by accessible documents.
 
 Tickets support server pagination (`GET /tickets?page=1&page_size=20`) with
 department-scoped totals, search, category and priority filters. The UI offers

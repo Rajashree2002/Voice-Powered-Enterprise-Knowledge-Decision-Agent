@@ -45,6 +45,14 @@ export const api = {
   chat: (body) => request('/chat', { method: 'POST', body: JSON.stringify(body) }),
   getModels: () => request('/models'),
   agentChat: (body) => request('/agent/chat', { method: 'POST', body: JSON.stringify(body) }),
+  plantKnowledgeDrafts: () => request('/plant/knowledge-drafts'),
+  reviewPlantKnowledgeDraft: (id, status) =>
+    request(`/plant/knowledge-drafts/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  exportPlantKnowledgeDraft: async id => {
+    const response = await fetch(`${BASE}/plant/knowledge-drafts/${id}/export`, { headers: authHeaders() })
+    if (!response.ok) throw new Error('Could not export the approved draft.')
+    return response.blob()
+  },
 
   // ── Repositories ────────────────────────────────────────────────────────────
   getRepositories: () => request('/repositories'),

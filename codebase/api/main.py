@@ -51,6 +51,8 @@ from retrieval.hybrid_engine import HybridRetrievalEngine, TicketRetriever, Retr
 from retrieval.query_understanding import QueryUnderstanding
 from retrieval.vector_store import VectorStore
 from api.llm_service import LLMService
+from api.chat_modes import general_answer, manufacturing_answer
+from retrieval.manufacturing import build_manufacturing_store
 # ── v2 services ───────────────────────────────────────────────────────────────
 from api.repository_service import RepositoryService
 from api.confidence_service import compute_confidence
@@ -98,6 +100,7 @@ bm25_store: Optional[BM25Store] = None
 hybrid_engine: Optional[HybridRetrievalEngine] = None
 query_understanding: Optional[QueryUnderstanding] = None
 llm_service: Optional[LLMService] = None
+manufacturing_store: Optional[VectorStore] = None
 ticket_retriever: Optional[TicketRetriever] = None
 # v2
 repo_service: Optional[RepositoryService] = None
@@ -114,12 +117,18 @@ agent_orchestrator: Optional[AgentOrchestrator] = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialize all services on startup."""
-    global vector_store, bm25_store, hybrid_engine, query_understanding, llm_service, ticket_retriever
+    global vector_store, bm25_store, hybrid_engine, query_understanding, llm_service, ticket_retriever, manufacturing_store
     global repo_service, ticket_intelligence, analytics_service, chat_history_service
     global feedback_service, hyde_service, rag_evaluator, agent_orchestrator
     logger.info("🚀 Starting Enterprise Knowledge Copilot v3...")
 
     vector_store = VectorStore()
+    try:
+        manufacturing_store = build_manufacturing_store()
+        logger.info("Manufacturing knowledge indexed: %s", manufacturing_store.get_collection_info())
+    except Exception:
+        manufacturing_store = None
+        logger.exception("Could not initialize the manufacturing knowledge base")
     logger.info(f"✅ Qdrant: {vector_store.get_collection_info()}")
 
     bm25_store = BM25Store()
@@ -188,6 +197,12 @@ from api.bundles_help_admin import router as bundles_help_admin_router
 app.include_router(bundles_help_admin_router, tags=["bundles", "help-center", "admin"])
 from api.chat_context_service import router as chat_context_router
 app.include_router(chat_context_router, tags=["chat"])
+from api.plant_actions import router as plant_router
+from api.plant_knowledge import router as plant_knowledge_router
+from api.voice import router as voice_router
+app.include_router(plant_router)
+app.include_router(plant_knowledge_router)
+app.include_router(voice_router)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -290,7 +305,7 @@ async def change_password(req: ChangePasswordRequest, current_user: CurrentUser 
 
 
 # ── Access Requests (employee-initiated, admin-approved) ─────────────────────
-ACCESS_ROLE_OPTIONS = ["EMPLOYEE", "MANAGER", "HR", "IT", "ENGINEERING", "PROJECTS", "FINANCE", "IT_ADMIN", "EXECUTIVE"]
+ACCESS_ROLE_OPTIONS = ["EMPLOYEE", "MANAGER", "HR", "IT", "ENGINEERING", "PROJECTS", "FINANCE", "IT_ADMIN", "EXECUTIVE", "PLANT"]
 
 
 @app.get('/access-requests/catalog')
@@ -432,7 +447,8 @@ async def clear_knowledge_base(req: ClearKnowledgeBaseRequest, current_user: Cur
 
 class ChatRequest(BaseModel):
     query: str
-    provider: Literal["ollama", "openrouter"] = "ollama"
+    knowledge_mode: Literal["general", "manufacturing", "workspace"] = "general"
+    provider: Literal["ollama", "openrouter", "gemini"] = "ollama"
     model: Optional[str] = Field(default=None, max_length=200)
     session_id: Optional[str] = None
     chat_history: Optional[List[dict]] = None
@@ -467,15 +483,12 @@ class ChatResponse(BaseModel):
     ticket_candidates: List[dict] = []
     guardrail: dict = {}
     citation_status: str = 'grounded'
+    answer_mode: Literal["general", "manufacturing", "workspace"] = "workspace"
+    general_fallback: bool = False
 
 
 def _non_document_chat(req, current_user, reply, intent='OUT_OF_SCOPE'):
     session_id = req.session_id or str(uuid.uuid4())
-    if chat_history_service and current_user.user_id != 'anonymous':
-        chat_history_service.ensure_session(session_id, current_user.user_id, req.query)
-        chat_history_service.add_message(session_id, current_user.user_id, role='user', content=req.query)
-        chat_history_service.add_message(session_id, current_user.user_id, role='assistant', content=reply,
-            citations=[], confidence=0, retrieval_meta={'intent': intent, 'citation_status': 'not_applicable'})
     return ChatResponse(answer=reply, citations=[], confidence=0, confidence_label='NO_SOURCES',
         confidence_breakdown={}, chunks_used=0, low_confidence=True, latency_ms=0,
         session_id=session_id, repositories_searched=[], expanded_queries=[], sub_queries=[],
@@ -483,7 +496,7 @@ def _non_document_chat(req, current_user, reply, intent='OUT_OF_SCOPE'):
         pipeline_stats={}, citation_status='not_applicable')
 
 
-def _blocked_chat(req, current_user, violation, persist=True):
+def _blocked_chat(req, current_user, violation):
     from api.guardrails import INPUT_MESSAGE, OUTPUT_MESSAGE
     session_id = req.session_id or str(uuid.uuid4())
     message = INPUT_MESSAGE if violation.stage == 'input' else OUTPUT_MESSAGE
@@ -492,12 +505,6 @@ def _blocked_chat(req, current_user, violation, persist=True):
     elif violation.category == 'empty_input':
         message = 'Please enter a question.'
     guardrail = {'blocked': True, 'stage': violation.stage, 'category': violation.category}
-    if persist and chat_history_service and current_user.user_id != 'anonymous':
-        chat_history_service.ensure_session(session_id, current_user.user_id, 'Safety check')
-        chat_history_service.add_message(session_id, current_user.user_id, role='user',
-            content='[Request blocked by safety checks.]' if violation.stage == 'input' else req.query)
-        chat_history_service.add_message(session_id, current_user.user_id, role='assistant',
-            content=message, confidence=0, retrieval_meta={'intent': 'SAFETY', 'guardrail': guardrail})
     logger.info('Chat safety check blocked stage=%s category=%s', violation.stage, violation.category)
     return ChatResponse(answer=message, citations=[], confidence=0, confidence_label='BLOCKED',
         confidence_breakdown={}, chunks_used=0, low_confidence=True, latency_ms=0,
@@ -506,31 +513,107 @@ def _blocked_chat(req, current_user, violation, persist=True):
         pipeline_stats={}, guardrail=guardrail)
 
 
+async def _configured_chat(req, current_user):
+    import time
+    from api.citation_policy import apply_citation_policy
+
+    started = time.monotonic()
+    roles = signed_in_roles(current_user)
+    if req.knowledge_mode == "workspace":
+        workspace = await _run_chat(req, current_user)
+        if (workspace.guardrail.get("blocked")
+                or (workspace.intent == "TICKET_ANALYTICS" and not workspace.low_confidence)
+                or apply_citation_policy(workspace.model_dump(), req.query)["citations"]):
+            return workspace
+    elif req.knowledge_mode == "manufacturing":
+        if manufacturing_store is None:
+            raise HTTPException(503, "The manufacturing knowledge base is unavailable.")
+        include_plant = "Plant" in allowed_repositories(roles)
+        answer, citations, search = await manufacturing_answer(
+            llm_service, req, manufacturing_store, hybrid_engine._get_reranker, include_plant=include_plant,
+        )
+        if citations:
+            confidence = max(citation["score"] for citation in citations)
+            response = _non_document_chat(req, current_user, answer, intent="MANUFACTURING_SEARCH")
+            return response.model_copy(update={
+                "answer_mode": "manufacturing", "citation_status": "grounded",
+                "citations": citations, "confidence": confidence, "low_confidence": False,
+                "confidence_label": "HIGH" if confidence >= .75 else "MEDIUM" if confidence >= .55 else "LOW",
+                "chunks_used": len(citations), "repositories_searched": ["Manufacturing"] + (["Plant"] if include_plant else []),
+                "expanded_queries": [search], "latency_ms": int((time.monotonic() - started) * 1000),
+                "pipeline_trace": [{"step": 1, "name": "Manufacturing knowledge retrieval",
+                                    "collection": manufacturing_store.COLLECTION, "cited_sources": len(citations)}],
+            })
+    fallback = req.knowledge_mode != "general"
+    answer = await general_answer(llm_service, req)
+    response = _non_document_chat(req, current_user, answer, intent="GENERAL_KNOWLEDGE")
+    return response.model_copy(update={
+        "answer_mode": "general", "general_fallback": fallback, "confidence_label": "GENERAL",
+        "low_confidence": False, "latency_ms": int((time.monotonic() - started) * 1000),
+        "pipeline_trace": [{"step": 1, "name": "General answer",
+                            "retrieval_skipped": not fallback, "general_fallback": fallback}],
+    })
+
+
+def _persist_response(req, current_user, response, response_kind='chat'):
+    """Save the final sanitized payload once, with its own message-level trace."""
+    if not chat_history_service or current_user.user_id == 'anonymous':
+        return
+    from api.guardrails import safe_metadata
+    query = ('[Request blocked by safety checks.]'
+             if response.guardrail.get('stage') == 'input' else req.query)
+    metadata = response.model_dump(exclude={'answer', 'citations', 'confidence', 'session_id'})
+    metadata.update(trace_version=1, response_kind=response_kind,
+                    provider=getattr(req, 'provider', 'ollama'), model=getattr(req, 'model', None))
+    if response_kind == 'agent':
+        metadata['pipeline_trace'] = [dict(step=s.step, name=s.action,
+            action_input=s.action_input, observation=s.observation) for s in response.steps] or [
+                {'step': 1, 'name': 'Agent response routing', 'pattern': response.pattern,
+                 'guardrail': response.guardrail}]
+        metadata['pipeline_stats'] = {'mode': response.pattern}
+    try:
+        chat_history_service.ensure_session(response.session_id, current_user.user_id, query)
+        chat_history_service.add_message(response.session_id, current_user.user_id,
+            role='user', content=query)
+        chat_history_service.add_message(response.session_id, current_user.user_id,
+            role='assistant', content=response.answer, citations=response.citations,
+            confidence=getattr(response, 'confidence', None), retrieval_meta=safe_metadata(metadata))
+    except Exception:
+        logger.exception('Could not persist response trace for session %s', response.session_id)
+
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest, current_user: CurrentUser = Depends(get_current_user)):
     from api.guardrails import check_input, check_output, safe_history, safe_metadata, GuardrailViolation
     import time
     started = time.monotonic()
+    if "knowledge_mode" not in req.model_fields_set and (req.repository_filter or req.department_filter or req.document_ids):
+        req = req.model_copy(update={"knowledge_mode": "workspace"})
     req = req.model_copy(update={'session_id': req.session_id or str(uuid.uuid4()),
                                  'chat_history': safe_history(req.chat_history)})
     try:
         check_input(req.query)
         from api.citation_policy import non_document_reply
         if reply := non_document_reply(req.query):
-            response = _non_document_chat(req, current_user, reply)
+            response = _non_document_chat(req, current_user, reply).model_copy(update={"answer_mode": "general"})
         else:
-            response = await _run_chat(req, current_user)
+            response = await _configured_chat(req, current_user)
     except GuardrailViolation as violation:
         response = _blocked_chat(req, current_user, violation)
     try:
         check_output(response.answer)
     except GuardrailViolation as violation:
-        response = _blocked_chat(req, current_user, violation, persist=False)
+        response = _blocked_chat(req, current_user, violation)
     from api.citation_policy import apply_citation_policy
     payload = response.model_dump()
     if not response.guardrail.get('blocked'):
         payload = apply_citation_policy(payload, req.query)
     response = ChatResponse.model_validate(safe_metadata(payload))
+    if not response.pipeline_trace:
+        response.pipeline_trace = [{'step': 1, 'name': 'Response routing',
+            'intent': response.intent, 'guardrail': response.guardrail,
+            'retrieval_skipped': True}]
+    _persist_response(req, current_user, response)
     if analytics_service and current_user.user_id != 'anonymous':
         try:
             analytics_service.log_query(
@@ -552,8 +635,8 @@ async def _run_chat(req: ChatRequest, current_user: CurrentUser):
     """
     import time
     signed_in_roles(current_user)
-    if req.provider == "openrouter" and current_user.user_id == "anonymous":
-        raise HTTPException(401, "Sign in to use OpenRouter models")
+    if req.provider in {"openrouter", "gemini"} and current_user.user_id == "anonymous":
+        raise HTTPException(401, "Sign in to use hosted models")
     await model_service.validate(req.provider, req.model)
     t_start = time.time()
     session_id = req.session_id or str(uuid.uuid4())
@@ -575,7 +658,7 @@ async def _run_chat(req: ChatRequest, current_user: CurrentUser):
             cleaned_query=req.query,
             safe_query=req.query,
             intent="GENERAL_KNOWLEDGE",
-            repositories=["HR", "Finance", "IT", "Engineering", "Projects", "External"],
+            repositories=["HR", "Finance", "IT", "Engineering", "Projects", "External", "Plant"],
         )
 
     # Bundle scoping: if this session has an active bundle applied
@@ -700,19 +783,6 @@ async def _run_chat(req: ChatRequest, current_user: CurrentUser):
             })
 
             chat_user_id = current_user.user_id if current_user.user_id != "anonymous" else None
-            if chat_history_service and chat_user_id:
-                try:
-                    chat_history_service.ensure_session(session_id, chat_user_id, req.query)
-                    chat_history_service.add_message(
-                        session_id, chat_user_id, role="user", content=req.query,
-                    )
-                    chat_history_service.add_message(
-                        session_id, chat_user_id, role="assistant", content=answer,
-                        citations=citations, confidence=1.0,
-                        retrieval_meta={"intent": "TICKET_LOOKUP", "exact_match": True, "latency_ms": latency_ms},
-                    )
-                except Exception:
-                    pass
 
             try:
                 get_auth_service().log_audit(
@@ -778,20 +848,6 @@ async def _run_chat(req: ChatRequest, current_user: CurrentUser):
                 "result": count,
             })
 
-            chat_user_id = current_user.user_id if current_user.user_id != "anonymous" else None
-            if chat_history_service and chat_user_id:
-                try:
-                    chat_history_service.ensure_session(session_id, chat_user_id, req.query)
-                    chat_history_service.add_message(
-                        session_id, chat_user_id, role="user", content=req.query,
-                    )
-                    chat_history_service.add_message(
-                        session_id, chat_user_id, role="assistant", content=answer,
-                        citations=[], confidence=1.0,
-                        retrieval_meta={"intent": "TICKET_ANALYTICS", "filters": filters, "latency_ms": latency_ms},
-                    )
-                except Exception:
-                    pass
 
             return ChatResponse(
                 answer=answer,
@@ -1045,30 +1101,6 @@ async def _run_chat(req: ChatRequest, current_user: CurrentUser):
         )
     except Exception:
         pass
-
-    # ── Chat history persistence (per-user, exclusive sessions) ────────────────
-    from api.guardrails import check_output
-    check_output(llm_resp['answer'])
-
-    if chat_history_service and chat_user_id:
-        try:
-            chat_history_service.ensure_session(session_id, chat_user_id, req.query)
-            chat_history_service.add_message(
-                session_id, chat_user_id, role="user", content=req.query,
-            )
-            chat_history_service.add_message(
-                session_id, chat_user_id, role="assistant", content=llm_resp["answer"],
-                citations=built_ctx.citations,
-                confidence=conf_breakdown.overall,
-                retrieval_meta={
-                    "intent": query_ctx.intent,
-                    "repositories_searched": result.repositories_searched,
-                    "low_confidence": result.low_confidence,
-                    "latency_ms": latency_ms,
-                },
-            )
-        except Exception:
-            pass
 
     # ── Retrieval transparency payload ────────────────────────────────────────
     transparency = [
@@ -1381,16 +1413,19 @@ async def agent_chat(req: AgentChatRequest, current_user: CurrentUser = Depends(
         check_input(req.query)
         from api.citation_policy import non_document_reply, apply_citation_policy
         if reply := non_document_reply(req.query):
-            return AgentChatResponse(answer=reply, citations=[], steps=[], pattern='out_of_scope',
+            response = AgentChatResponse(answer=reply, citations=[], steps=[], pattern='out_of_scope',
                 session_id=session_id, citation_status='not_applicable')
-        response = await _run_agent_chat(req.model_copy(update={'session_id': session_id,
-            'chat_history': safe_history(req.chat_history)}), current_user)
-        check_output(response.model_dump())
-        return AgentChatResponse.model_validate(apply_citation_policy(response.model_dump(), req.query))
+        else:
+            response = await _run_agent_chat(req.model_copy(update={'session_id': session_id,
+                'chat_history': safe_history(req.chat_history)}), current_user)
+            check_output(response.model_dump())
+            response = AgentChatResponse.model_validate(apply_citation_policy(response.model_dump(), req.query))
     except GuardrailViolation as violation:
-        return AgentChatResponse(answer=INPUT_MESSAGE if violation.stage == 'input' else OUTPUT_MESSAGE,
+        response = AgentChatResponse(answer=INPUT_MESSAGE if violation.stage == 'input' else OUTPUT_MESSAGE,
             citations=[], steps=[], pattern='safety', session_id=session_id,
             guardrail={'blocked': True, 'stage': violation.stage, 'category': violation.category})
+    _persist_response(req, current_user, response, response_kind='agent')
+    return response
 
 
 async def _run_agent_chat(req: AgentChatRequest, current_user: CurrentUser):

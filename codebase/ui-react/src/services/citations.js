@@ -1,4 +1,10 @@
 export function citationHref(citation) {
+  if (citation.source_url) {
+    try {
+      const url = new URL(citation.source_url)
+      if (url.protocol === 'https:' && !url.username && !url.password) return url.href
+    } catch { /* Use the workspace document link for malformed URLs. */ }
+  }
   if (citation.doc_type === 'Ticket') {
     return `/tickets?search=${encodeURIComponent(citation.ticket_id || citation.section || citation.source || '')}`
   }

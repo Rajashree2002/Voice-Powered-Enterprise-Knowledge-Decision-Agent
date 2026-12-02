@@ -13,7 +13,7 @@ router = APIRouter()
 
 class ContextUpdate(BaseModel):
     request_id: UUID
-    provider: Optional[Literal['ollama', 'openrouter']] = None
+    provider: Optional[Literal['ollama', 'openrouter', 'gemini']] = None
     model: Optional[str] = Field(default=None, min_length=1, max_length=200)
     document_ids: List[UUID] = Field(default_factory=list, max_length=1000)
     bundle_ids: List[UUID] = Field(default_factory=list, max_length=1000)

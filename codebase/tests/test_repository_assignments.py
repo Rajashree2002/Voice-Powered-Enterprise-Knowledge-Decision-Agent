@@ -12,7 +12,9 @@ class RepositoryAssignmentTests(unittest.TestCase):
                                 (['ENGINEERING', 'PROJECTS'], ['Engineering','Projects']),
                                 (['FINANCE'], ['Finance']), (['EMPLOYEE'], [])]:
             self.assertEqual(allowed_repositories(roles), expected)
-        self.assertEqual(len(allowed_repositories(['ADMIN'])), 6)
+        self.assertEqual(allowed_repositories(['PLANT']), ['Plant'])
+        self.assertCountEqual(allowed_repositories(['ADMIN']),
+                              ['HR', 'IT', 'Engineering', 'Projects', 'Finance', 'External', 'Plant'])
 
     def test_broad_legacy_document_roles_do_not_override_repository_membership(self):
         self.assertFalse(payload_visible({'repository':'Finance', 'access_roles':['EMPLOYEE','HR','FINANCE']}, ['HR','EMPLOYEE']))

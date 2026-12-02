@@ -57,7 +57,9 @@ class VectorStore:
     # that `_ensure_collection()` declares when creating the collection.
     VECTOR_NAMES = ("content", "summary", "question", "keyword")
 
-    def __init__(self):
+    def __init__(self, collection_name: Optional[str] = None):
+        if collection_name:
+            self.COLLECTION = collection_name
         self.client = QdrantClient(
             host=settings.qdrant_host,
             port=settings.qdrant_port,
@@ -100,12 +102,18 @@ class VectorStore:
         Danger Zone -> Clear Everything, which calls `clear_collection()`)."""
         try:
             info = self.client.get_collection(self.COLLECTION)
-            configured = set(info.config.params.vectors.keys())
+            vector_config = info.config.params.vectors
+            configured = set(vector_config.keys())
         except Exception as e:
             logger.debug(f"Could not inspect '{self.COLLECTION}' vector schema: {e}")
             return
 
         expected = set(self.VECTOR_NAMES)
+        if any(vector_config[name].size != self.embedder.dim for name in configured & expected):
+            raise RuntimeError(
+                f"Qdrant collection '{self.COLLECTION}' does not match the current embedding dimension. "
+                "Set QDRANT_COLLECTION to a new collection and reindex the source corpus."
+            )
         if configured != expected:
             logger.warning(
                 f"Qdrant collection '{self.COLLECTION}' has named vectors "
@@ -222,6 +230,7 @@ class VectorStore:
                 "doc_origin": chunk.doc_origin or "INTERNAL",
                 "priority_tier": chunk.priority_tier or 1,
                 "source_file": chunk.source_file or "",
+                "source_url": getattr(chunk, "source_url", ""),
                 # New 4-vector-schema fields
                 "chunk_summary": chunk.chunk_summary or "",
                 "chunk_keywords": chunk.chunk_keywords or [],

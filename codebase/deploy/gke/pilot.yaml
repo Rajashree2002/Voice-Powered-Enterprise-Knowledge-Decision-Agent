@@ -1,0 +1,198 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: copilot
+  annotations:
+    iam.gke.io/gcp-service-account: "${CLOUD_SQL_SERVICE_ACCOUNT}"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: copilot
+data:
+  POSTGRES_HOST: "127.0.0.1"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "enterprise_copilot"
+  QDRANT_HOST: "qdrant"
+  REDIS_HOST: "${MEMORYSTORE_HOST}"
+  UPLOADED_FILES_DIR: "/app/data/uploads"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: copilot-uploads
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: standard-rwo
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qdrant
+spec:
+  clusterIP: None
+  selector:
+    app: qdrant
+  ports:
+    - name: http
+      port: 6333
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: qdrant
+spec:
+  serviceName: qdrant
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qdrant
+  template:
+    metadata:
+      labels:
+        app: qdrant
+    spec:
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: qdrant
+          image: qdrant/qdrant:v1.15.3
+          ports:
+            - containerPort: 6333
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 6333
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+          volumeMounts:
+            - name: vectors
+              mountPath: /qdrant/storage
+  volumeClaimTemplates:
+    - metadata:
+        name: vectors
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: standard-rwo
+        resources:
+          requests:
+            storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: copilot
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: copilot
+  template:
+    metadata:
+      labels:
+        app: copilot
+    spec:
+      serviceAccountName: copilot
+      securityContext:
+        fsGroup: 10001
+      initContainers:
+        - name: cloud-sql-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.17.1
+          restartPolicy: Always
+          args: ["--private-ip", "--structured-logs", "--health-check", "--http-address=0.0.0.0", "${SQL_CONNECTION_NAME}"]
+          startupProbe:
+            httpGet:
+              path: /startup
+              port: 9090
+          securityContext:
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+        - name: plant-migration
+          image: "${COPILOT_IMAGE}"
+          command: ["python", "-m", "scripts.migrate_v10"]
+          envFrom:
+            - configMapRef:
+                name: copilot
+            - secretRef:
+                name: copilot-backend
+      containers:
+        - name: backend
+          image: "${COPILOT_IMAGE}"
+          envFrom:
+            - configMapRef:
+                name: copilot
+            - secretRef:
+                name: copilot-backend
+          readinessProbe:
+            exec:
+              command: ["python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 1).close()"]
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: "2"
+              memory: 6Gi
+          volumeMounts:
+            - name: uploads
+              mountPath: /app/data/uploads
+        - name: gateway
+          image: "${COPILOT_IMAGE}"
+          command: ["python", "-m", "uvicorn", "scripts.share_app:from_environment", "--factory", "--host", "0.0.0.0", "--port", "3001"]
+          envFrom:
+            - configMapRef:
+                name: copilot
+            - secretRef:
+                name: copilot-backend
+            - secretRef:
+                name: copilot-sharing
+          ports:
+            - containerPort: 3001
+          readinessProbe:
+            tcpSocket:
+              port: 3001
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: copilot-uploads
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: copilot
+spec:
+  selector:
+    app: copilot
+  ports:
+    - name: gateway
+      port: 3001
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: qdrant-copilot-only
+spec:
+  podSelector:
+    matchLabels:
+      app: qdrant
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: copilot
+      ports:
+        - protocol: TCP
+          port: 6333

@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     qdrant_host: str = "localhost"
     qdrant_port: int = 6333
     qdrant_collection: str = "enterprise_knowledge"
+    manufacturing_collection: str = "manufacturing_knowledge"
 
     # Redis
     redis_host: str = "localhost"
@@ -34,6 +35,9 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "phi3:mini"
     openrouter_api_key: SecretStr = SecretStr("")
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_live_model: str = "gemini-3.8-live"
+    gemini_text_model: str = "gemini-3.1-flash-lite"
     openrouter_api_keys: SecretStr = SecretStr("")  # comma-separated failover keys; overrides the legacy key
     # P6: Level-2 LLM intent classifier model. qwen2.5:3b preferred (better
     # instruction following for classification); falls back to phi3:mini.

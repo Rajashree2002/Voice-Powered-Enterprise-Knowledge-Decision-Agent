@@ -1,6 +1,6 @@
 import React from 'react'
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, FolderOpen, FileText, Ticket, MessageSquare, Settings, Brain, LogOut, KeyRound, ShieldCheck } from 'lucide-react'
+import { LayoutDashboard, FolderOpen, FileText, Ticket, MessageSquare, Settings, Brain, LogOut, KeyRound, ShieldCheck, Mic } from 'lucide-react'
 import clsx from 'clsx'
 import { useAuth } from '../../context/AuthContext'
 import logo from './logo.png'
@@ -13,6 +13,7 @@ const NAV = [
   { to: '/documents',    icon: FileText,          label: 'Documents' },
   { to: '/tickets',      icon: Ticket,            label: 'Tickets' },
   { to: '/chat',         icon: MessageSquare,     label: 'Chat Assistant' },
+  { to: '/voice',        icon: Mic,               label: 'Voice Copilot' },
 ]
 
 const ADMIN_ROLES = ['ADMIN', 'IT_ADMIN', 'EXECUTIVE']
@@ -42,9 +43,10 @@ export default function Layout() {
   ])
   const isAdmin = ADMIN_ROLES.some(r => userRoles.has(r))
 
+  const availableNav = NAV.filter(item => item.to !== '/voice' || isAdmin || userRoles.has('PLANT'))
   const navItems = isAdmin
-    ? [...NAV, { to: '/admin', icon: Settings, label: 'Admin' }]
-    : [...NAV, { to: '/access-requests', icon: ShieldCheck, label: 'Request Access' }]
+    ? [...availableNav, { to: '/admin', icon: Settings, label: 'Admin' }]
+    : [...availableNav, { to: '/access-requests', icon: ShieldCheck, label: 'Request Access' }]
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-[#0d1117]">

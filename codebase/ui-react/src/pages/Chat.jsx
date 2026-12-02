@@ -276,6 +276,9 @@ function Message({ msg, sessionId, onToggleSources, onToggleTrace }) {
                 className="text-brand-300 underline underline-offset-2 hover:text-brand-200">{part.text}</a>
             : part.text)}
         </div>
+        {m.answer_mode === 'general' && <p className="mt-2 text-xs text-slate-400">
+          {m.general_fallback ? 'General answer · No matching knowledge source' : 'General answer'}
+        </p>}
         {m.citations?.length > 0 && <div className="mt-2 flex flex-wrap gap-2 text-xs" aria-label="Source documents">
           {sources.map(({ citation, sourceNumbers, pages }, index) => <a key={index} href={citationHref(citation)} target="_blank" rel="noopener noreferrer"
             className="inline-flex items-center gap-1 rounded-lg border border-slate-700/50 px-2 py-1 text-brand-300 hover:bg-slate-800"
@@ -301,19 +304,19 @@ function Message({ msg, sessionId, onToggleSources, onToggleTrace }) {
                 {msg.showSources ? <ChevronUp size={10}/> : <ChevronDown size={10}/>}
               </button>
             )}
-            {m.pipeline_trace?.length > 0 && (
-              <button onClick={onToggleTrace}
-                className="text-xs text-slate-500 hover:text-slate-300 flex items-center gap-1">
-                <Activity size={10}/> trace
-                {msg.showTrace ? <ChevronUp size={10}/> : <ChevronDown size={10}/>}
-              </button>
-            )}
             {m.confidence_breakdown?.reasoning && (
               <span className="text-xs text-slate-600 italic hidden lg:inline">{m.confidence_breakdown.reasoning}</span>
             )}
           </div>
         )}
 
+        {m.pipeline_trace?.length > 0 && (
+          <button onClick={onToggleTrace}
+            className="mt-2 text-xs text-slate-500 hover:text-slate-300 flex items-center gap-1">
+            <Activity size={10}/> trace
+            {msg.showTrace ? <ChevronUp size={10}/> : <ChevronDown size={10}/>}
+          </button>
+        )}
         {msg.showSources && <SourcesPanel citations={m.citations} transparency={m.retrieval_transparency} reposSearched={m.repositories_searched} expandedQueries={m.expanded_queries} />}
         {msg.showTrace && <PipelineTrace trace={m.pipeline_trace} stats={m.pipeline_stats} hydeUsed={m.hyde_used} subQueries={m.sub_queries} open={msg.showTrace} onToggle={onToggleTrace} />}
         <FeedbackRow msg={msg} sessionId={sessionId} />
@@ -335,18 +338,18 @@ function TypingIndicator() {
   )
 }
 
-const SUGGESTIONS = [
-  'How do I request annual leave?',
-  'VPN setup process for remote access',
-  'What is the invoice approval procedure?',
-  'Kubernetes pod crash troubleshooting steps',
-]
+const SUGGESTIONS = {
+  general: ['Explain the phases of the Moon', 'Help me plan a team meeting'],
+  manufacturing: ['How does a control chart work?', 'What is predictive maintenance?'],
+  workspace: ['How do I request annual leave?', 'What is the invoice approval procedure?'],
+}
 
 export default function Chat() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [knowledgeMode, setKnowledgeMode] = useState('general')
   const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('ekc-answer-model') ?? 'ollama|phi3:mini')
   function selectModel(value) {
     if (loading || loadingHistory) return
@@ -444,14 +447,9 @@ export default function Chat() {
             showSources: false,
             showTrace: false,
             meta: {
+              ...meta,
               confidence: m.confidence,
               citations: m.citations || [],
-              intent: meta.intent,
-              repositories_searched: meta.repositories_searched,
-              low_confidence: meta.low_confidence,
-              guardrail: meta.guardrail,
-              citation_status: meta.citation_status,
-              latency_ms: meta.latency_ms,
             },
           }
         }
@@ -597,18 +595,21 @@ export default function Chat() {
       const saved = await persistContext(selectionRef.current)
       if (currentSession.current !== sessionId) return
       setMessages(prev => [...prev, userMsg])
-      const history = messages.filter(m => m.role === 'user' || m.role === 'assistant').slice(-6).map(m => ({ role: m.role, content: m.content }))
+      const history = messages.filter(m => m.role === 'user' || (m.role === 'assistant' &&
+        (knowledgeMode === 'workspace' || m.meta?.answer_mode === 'general')))
+        .slice(-6).map(m => ({ role: m.role, content: m.content }))
 
       // Build scope: selected doc IDs + doc IDs from selected bundles
       const scopeDocIds = saved.context_state.effective_documents.map(doc => doc.doc_id)
 
       const body = {
         query: q,
+        knowledge_mode: knowledgeMode,
         provider: saved.context_state.provider || 'ollama',
         model: saved.context_state.model,
         session_id: sessionId,
         chat_history: history,
-        ...(scopeDocIds.length > 0 ? { document_ids: scopeDocIds } : {}),
+        ...(knowledgeMode === 'workspace' && scopeDocIds.length > 0 ? { document_ids: scopeDocIds } : {}),
       }
 
       const resp = await api.chat(body)
@@ -636,8 +637,11 @@ export default function Chat() {
           low_confidence: resp.low_confidence,
           guardrail: resp.guardrail,
           citation_status: resp.citation_status,
+          answer_mode: resp.answer_mode,
+          general_fallback: resp.general_fallback,
           pipeline_trace: resp.pipeline_trace,
           pipeline_stats: resp.pipeline_stats,
+          retrieval_trace: resp.retrieval_trace,
         },
       }
       setMessages(prev => [...prev, assistantMsg])
@@ -658,7 +662,7 @@ export default function Chat() {
     } finally {
       setLoading(false)
     }
-  }, [input, loading, messages, sessionId, searchParams, setSearchParams, refreshSessions, selectedDocIds, selectedBundleIds, bundles, selectedModel])
+  }, [input, loading, messages, sessionId, searchParams, setSearchParams, refreshSessions, selectedDocIds, selectedBundleIds, bundles, selectedModel, knowledgeMode])
 
   useEffect(() => {
     const sid = searchParams.get('session')
@@ -670,7 +674,7 @@ export default function Chat() {
   }, [])
 
   const totalScopeCount = selectedDocIds.length + selectedBundleIds.length
-  const hasScope = totalScopeCount > 0
+  const hasScope = knowledgeMode === 'workspace' && totalScopeCount > 0
 
   return (
     <div className="flex h-screen">
@@ -749,7 +753,6 @@ export default function Chat() {
             )}
             <Brain size={16} className="text-brand-400" />
             <span className="text-sm font-semibold text-slate-200">Chat Assistant</span>
-            <span className="text-xs text-slate-600">· 9-step retrieval pipeline</span>
             {hasScope && (
               <span className="ml-2 text-xs px-2 py-0.5 rounded-full border bg-brand-600/15 text-brand-300 border-brand-500/30 flex items-center gap-1">
                 <CheckSquare size={10} />
@@ -759,6 +762,12 @@ export default function Chat() {
             )}
           </div>
           <div className="flex items-center gap-2">
+            <select aria-label="Knowledge mode" className="input w-auto text-xs" value={knowledgeMode}
+              disabled={loading || loadingHistory} onChange={event => setKnowledgeMode(event.target.value)}>
+              <option value="general">General chat</option>
+              <option value="manufacturing">Manufacturing RAG</option>
+              <option value="workspace">Workspace RAG</option>
+            </select>
             <ModelSelector value={selectedModel} onChange={selectModel} disabled={loading || loadingHistory} />
             {messages.length > 0 && (
               <button className="btn-ghost text-xs" onClick={startNewChat}>Clear</button>
@@ -780,12 +789,13 @@ export default function Chat() {
                 <Brain size={28} className="text-brand-400" />
               </div>
               <h2 className="text-lg font-semibold text-slate-200 mb-2">Enterprise Knowledge Copilot</h2>
-              <p className="text-sm text-slate-500 max-w-sm leading-relaxed mb-2">
-                Powered by a 9-step retrieval pipeline: normalisation → PII scrub → intent detection → entity extraction → repository selection → filter extraction → HyDE → query expansion → decomposition.
+              <p className="text-sm text-slate-400 max-w-sm mb-6">
+                {knowledgeMode === 'general' ? 'Choose a RAG mode to search a knowledge base.'
+                  : knowledgeMode === 'manufacturing' ? 'Search manufacturing references, with a general answer when sources are unavailable.'
+                  : 'Use the Repos and Bundles panel to scope your search.'}
               </p>
-              <p className="text-xs text-slate-600 mb-6">Scope your search using the Repos / Bundles panel on the right.</p>
               <div className="grid grid-cols-2 gap-2 w-full max-w-md">
-                {SUGGESTIONS.map(s => (
+                {SUGGESTIONS[knowledgeMode].map(s => (
                   <button key={s} onClick={() => sendMessage(s)}
                     className="text-left p-3 rounded-xl border border-slate-700/60 bg-slate-800/40 hover:bg-slate-700/40 hover:border-slate-600 transition-all text-xs text-slate-400">
                     {s}
@@ -835,7 +845,7 @@ export default function Chat() {
           <div className="flex gap-3 items-end">
             <textarea
               className="input flex-1 resize-none min-h-[44px] max-h-32 py-3 leading-relaxed"
-              placeholder="Ask about policies, procedures, or search tickets…"
+              placeholder={knowledgeMode === 'manufacturing' ? 'Ask about manufacturing…' : 'Ask a question…'}
               value={input} rows={1}
               onChange={e => setInput(e.target.value)}
               onKeyDown={e => { if (e.key==='Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() }}}
@@ -846,13 +856,13 @@ export default function Chat() {
             </button>
           </div>
           <div className="text-xs text-slate-700 mt-1.5">
-            {hasScope ? `Scoped to ${totalScopeCount} item(s)` : 'All docs'} · Shift+Enter for newline
+            {hasScope ? `Scoped to ${totalScopeCount} item(s) · ` : ''}Shift+Enter for newline
           </div>
         </div>
       </div>
 
       {/* Right: Context Sidebar — Repos / Bundles */}
-      <aside className="w-64 flex-shrink-0 flex flex-col border-l border-slate-700/50 bg-[#0f1520]">
+      {knowledgeMode === 'workspace' && <aside className="w-64 flex-shrink-0 flex flex-col border-l border-slate-700/50 bg-[#0f1520]">
         <div className="flex-shrink-0 border-b border-slate-700/50">
           <div className="flex">
             {[['repos', <FolderOpen size={12} />, 'Repos'], ['bundles', <Package size={12} />, 'Bundles']].map(([tab, icon, label]) => (
@@ -928,7 +938,7 @@ export default function Chat() {
             </button>
           </div>
         )}
-      </aside>
+      </aside>}
     </div>
   )
 }

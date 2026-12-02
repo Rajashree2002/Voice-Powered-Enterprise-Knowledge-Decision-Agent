@@ -22,6 +22,7 @@ export default function BundlePanel({ bundles, selectedIds, onToggle, onRefresh,
     if (!editor) return
     let active = true
     setLoadingDocs(true)
+    setDocuments([])
     api.getDocuments(null, 1000).then(result => {
       if (active) setDocuments(result.documents || [])
     }).catch(err => { if (active) setError(err.message) })
@@ -53,6 +54,8 @@ export default function BundlePanel({ bundles, selectedIds, onToggle, onRefresh,
   }, [editor, deleting, busy])
 
   function openEditor(bundle = null) {
+    setDocuments([])
+    setLoadingDocs(true)
     setName(bundle?.name || '')
     setDocumentIds([...(bundle?.document_ids || initialDocumentIds || [])])
     setSearch(''); setRepository('All'); setError('')
@@ -131,12 +134,12 @@ export default function BundlePanel({ bundles, selectedIds, onToggle, onRefresh,
           </div> : <form onSubmit={save} className="flex flex-col min-h-0">
             <div className="p-5 space-y-4 overflow-y-auto min-h-0">
               <label className="block text-sm text-slate-300">Bundle name
-                <input ref={nameInput} className="input mt-2" required maxLength={255} value={name} onChange={event => setName(event.target.value)} placeholder="e.g. Finance and Engineering" />
+                <input ref={nameInput} className="input mt-2" required maxLength={255} value={name} onChange={event => setName(event.target.value)} placeholder="e.g. Project onboarding" />
               </label>
               <div className="flex gap-2">
                 <input aria-label="Search bundle documents" className="input flex-1" placeholder="Search documents…" value={search} onChange={event => setSearch(event.target.value)} />
                 <select aria-label="Filter bundle documents by repository" className="input w-40" value={repository} onChange={event => setRepository(event.target.value)}>
-                  <option value="All">All repositories</option>
+                  <option value="All">All accessible repositories</option>
                   {[...new Set(documents.map(doc => doc.repository).filter(Boolean))].sort().map(repo => <option key={repo} value={repo}>{repo}</option>)}
                 </select>
               </div>

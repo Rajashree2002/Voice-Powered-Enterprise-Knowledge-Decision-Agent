@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, text
 
 from api.auth import CurrentUser, get_current_user, require_roles, get_auth_service
+from api.access_control import DOCUMENT_VISIBLE, access_parameters
 from configs.settings import get_settings
 
 settings = get_settings()
@@ -49,6 +50,23 @@ class BundleService:
         # Serialize content checks and writes, including concurrent requests.
         conn.execute(text("SELECT user_id FROM users WHERE user_id = :uid FOR UPDATE"),
                      {"uid": user_id})
+
+    @staticmethod
+    def _validate_documents(conn, user_id: str, document_ids: List[str]) -> None:
+        """Recheck current database roles, including explicit per-file grants."""
+        if not document_ids:
+            return
+        user = conn.execute(text('SELECT role,access_roles,is_active FROM users WHERE user_id=:uid'),
+                            {'uid': user_id}).mappings().one_or_none()
+        if not user or not user['is_active']:
+            raise HTTPException(403, 'Your account cannot manage these documents')
+        roles = list(user['access_roles'] or []) + [user['role']]
+        ids = list(dict.fromkeys(str(doc_id) for doc_id in document_ids))
+        allowed = conn.execute(text(
+            f'SELECT d.doc_id::text FROM documents d WHERE d.doc_id::text=ANY(CAST(:ids AS text[])) '
+            f'AND {DOCUMENT_VISIBLE}'), {'ids': ids, **access_parameters(roles)}).scalars().all()
+        if set(allowed) != set(ids):
+            raise HTTPException(403, 'A selected document is unavailable or you do not have access to it')
 
     @staticmethod
     def _reject_matching_documents(conn, user_id: str, document_ids: List[str],
@@ -116,6 +134,7 @@ class BundleService:
         try:
             with self.engine.begin() as conn:
                 self._lock_user(conn, user_id)
+                self._validate_documents(conn, user_id, document_ids)
                 self._reject_matching_documents(conn, user_id, document_ids)
                 row = conn.execute(
                     text(
@@ -154,6 +173,7 @@ class BundleService:
                 existing = existing_row._mapping
                 new_name = name.strip() if name is not None else existing["name"]
                 new_docs = list(dict.fromkeys(document_ids)) if document_ids is not None else existing["document_ids"]
+                self._validate_documents(conn, user_id, new_docs)
                 self._reject_matching_documents(conn, user_id, new_docs, bundle_id)
                 row = conn.execute(
                     text(
@@ -195,18 +215,23 @@ class BundleService:
             raise HTTPException(status_code=404, detail="Bundle not found")
 
         with self.engine.begin() as conn:
+            self._lock_user(conn, user_id)
+            self._validate_documents(conn, user_id, bundle['document_ids'])
             # Upsert: a brand-new chat (no messages sent yet) won't have a
             # chat_sessions row yet — create one so the bundle scope can be
             # applied before the first message.
-            conn.execute(
+            result = conn.execute(
                 text(
                     "INSERT INTO chat_sessions (session_id, user_id, title, active_documents) "
                     "VALUES (:cid, :uid, 'New Chat', :docs) "
                     "ON CONFLICT (session_id) DO UPDATE SET "
-                    "active_documents = :docs, updated_at = NOW()"
+                    "active_documents = :docs, updated_at = NOW() "
+                    "WHERE chat_sessions.user_id = EXCLUDED.user_id"
                 ),
                 {"cid": chat_id, "uid": user_id, "docs": bundle["document_ids"]},
             )
+            if result.rowcount != 1:
+                raise HTTPException(404, 'Chat session not found')
         return {"chat_id": chat_id, "active_documents": bundle["document_ids"]}
 
     # ── DELETE /bundles/{id} ──────────────────────────────────────────────────

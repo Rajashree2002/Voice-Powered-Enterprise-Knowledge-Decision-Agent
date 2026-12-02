@@ -4,6 +4,7 @@ import { api } from '../services/api'
 
 function price(model) {
   if (model.provider === 'ollama') return 'Local'
+  if (model.provider === 'gemini') return 'Uses your server’s Gemini quota'
   const prompt = Number(model.pricing?.prompt), completion = Number(model.pricing?.completion)
   if (!Number.isFinite(prompt) || !Number.isFinite(completion)) return 'Pricing unavailable'
   if (prompt === 0 && completion === 0) return 'Free'
@@ -23,7 +24,7 @@ export default function ModelSelector({ value, onChange, disabled }) {
     setLoading(true); setError('')
     try {
       const result = await api.getModels()
-      const allowed = (result.models || []).filter(model => model.provider === 'ollama' || (
+      const allowed = (result.models || []).filter(model => ['ollama', 'gemini'].includes(model.provider) || (
         model.id.endsWith(':free') && model.pricing?.prompt != null && model.pricing?.completion != null &&
         Object.values(model.pricing).every(cost => cost !== '' && Number.isFinite(Number(cost)) && Number(cost) === 0)))
       setModels(allowed)
@@ -35,8 +36,10 @@ export default function ModelSelector({ value, onChange, disabled }) {
   useEffect(() => { refresh() }, [])
   useEffect(() => {
     if (disabled || !value || !models.length || models.some(model => `${model.provider}|${model.id}` === value)) return
-    const fallback = (value.startsWith('openrouter|') && models.find(model => model.id === 'liquid/lfm-2.5-2.6b:free')) || models.find(model => model.provider === 'ollama') || models[0]
-    onChange(`${fallback.provider}|${fallback.id}`)
+    const fallback = (value.startsWith('openrouter|') && models.find(model => model.id === 'liquid/lfm-2.5-2.6b:free'))
+      || models.find(model => model.provider === 'ollama')
+      || models.find(model => model.provider === 'openrouter')
+    onChange(fallback ? `${fallback.provider}|${fallback.id}` : '')
   }, [models, value, disabled])
   useEffect(() => {
     const dismiss = event => { if (!root.current?.contains(event.target)) setOpen(false) }
@@ -56,7 +59,7 @@ export default function ModelSelector({ value, onChange, disabled }) {
       <span className="truncate">{chosen?.name || value.split('|')[1] || 'Default local model'}</span><ChevronDown size={13} />
     </button>
     {open && <section aria-label="Answer model selection" className="absolute right-0 top-full mt-2 w-[min(26rem,85vw)] z-50 rounded-xl border border-slate-600 bg-[#141b29] shadow-2xl p-3">
-      <div className="flex justify-between items-center mb-2"><h3 className="text-sm text-slate-100 font-medium">Free answer models</h3>
+      <div className="flex justify-between items-center mb-2"><h3 className="text-sm text-slate-100 font-medium">Answer models</h3>
         <button aria-label="Refresh models" className="btn-ghost" disabled={loading} onClick={refresh}><RefreshCw size={13} /></button></div>
       <input autoFocus aria-label="Search models" className="input mb-2" placeholder="Search model name or ID…" value={search} onChange={event => setSearch(event.target.value)} />
       <label className="flex gap-2 items-center text-xs text-slate-400 mb-3"><input type="checkbox" checked={openWeights} onChange={event => setOpenWeights(event.target.checked)} />Open-weight models only</label>
@@ -70,12 +73,12 @@ export default function ModelSelector({ value, onChange, disabled }) {
           className={`w-full text-left p-2 rounded-lg hover:bg-slate-700/60 ${value === `${model.provider}|${model.id}` ? 'bg-brand-600/20' : ''}`}
           onClick={() => { onChange(`${model.provider}|${model.id}`); setOpen(false) }}>
           <span className="block text-sm text-slate-200">{model.name}</span>
-          <span className="block text-xs text-slate-500 break-all">{model.provider === 'ollama' ? 'Ollama' : 'OpenRouter'} · {model.id}</span>
+          <span className="block text-xs text-slate-500 break-all">{{ ollama: 'Ollama', openrouter: 'OpenRouter', gemini: 'Gemini' }[model.provider]} · {model.id}</span>
           <span className="block text-xs text-slate-400 mt-1">{price(model)}</span>
         </button>)}
       </div>
       {value && <button type="button" className="btn-ghost text-xs w-full mt-2" onClick={() => { onChange(''); setOpen(false) }}>Clear model selection (use local default)</button>}
-      <p className="text-xs text-slate-500 mt-3">OpenRouter sends your question and retrieved context to the selected model provider.</p>
+      <p className="text-xs text-slate-500 mt-3">Hosted models receive your question and retrieved context.</p>
     </section>}
   </div>
 }

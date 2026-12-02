@@ -1,0 +1,6 @@
+CNC 2 spindle alarm E-204
+Fictional pilot manual for the demo
+
+E-204 identifies an intermittent spindle sensor signal on the simulated CNC 2 trainer. In the demo console, open Fault History and record the machine ID, displayed alarm and whether the alert has recurred. Compare the fault with resolved case PLANT-DEMO-204. Leave equipment handling and repair to authorized personnel using the site's approved procedures.
+
+If E-204 remains on the simulated console or recurs after the recorded fix, log the observation and raise a mock work order for maintenance. Include the machine, error code and high priority for a blocked operation.

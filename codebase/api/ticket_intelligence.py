@@ -132,7 +132,7 @@ class TicketIntelligence:
                 "status, resolution, created_at, "
                 "ts_rank(fts_vector, plainto_tsquery('english', :q)) as rank "
                 "FROM tickets "
-                "WHERE fts_vector @@ plainto_tsquery('english', :q) "
+                "WHERE (fts_vector @@ plainto_tsquery('english', :q) OR UPPER(ticket_id) = UPPER(:q)) "
                 f"AND {TICKET_VISIBLE} "
             )
             params = {"q": query, "limit": limit, **access_parameters(user_roles)}
@@ -144,7 +144,7 @@ class TicketIntelligence:
                 filters.append("AND priority = :priority")
                 params["priority"] = priority
 
-            sql = text(base_sql + " ".join(filters) + " ORDER BY rank DESC LIMIT :limit")
+            sql = text(base_sql + " ".join(filters) + " ORDER BY (UPPER(ticket_id) = UPPER(:q)) DESC, rank DESC LIMIT :limit")
             tickets = [dict(r._mapping) for r in conn.execute(sql, params)]
 
         # Overlay known issue intelligence

@@ -4,9 +4,10 @@ import { api } from '../services/api'
 import UsersAdmin from '../components/UsersAdmin'
 import AccessRequestsAdmin from '../components/AccessRequestsAdmin'
 import AuditLogAdmin from '../components/AuditLogAdmin'
+import PlantKnowledgeAdmin from '../components/PlantKnowledgeAdmin'
 
-const REPOS = ['HR','Finance','IT','Engineering','Projects','External']
-const REPO_ROLES = { HR:['HR'], IT:['IT'], Engineering:['ENGINEERING'], Projects:['PROJECTS'], Finance:['FINANCE'], External:['EXTERNAL'] }
+const REPOS = ['HR','Finance','IT','Engineering','Projects','External','Plant']
+const REPO_ROLES = { HR:['HR'], IT:['IT'], Engineering:['ENGINEERING'], Projects:['PROJECTS'], Finance:['FINANCE'], External:['EXTERNAL'], Plant:['PLANT'] }
 
 function EvalMetrics({ metrics }) {
   if (!metrics || metrics.error) return (
@@ -357,6 +358,7 @@ export default function Admin() {
     {id:'users', label:'Users'},
     {id:'access', label:'Access Requests'},
     {id:'audit', label:'Audit Log'},
+    {id:'plant-knowledge', label:'Plant Knowledge'},
   ]
 
   return (
@@ -370,7 +372,7 @@ export default function Admin() {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-700/50">
+      <div className="flex overflow-x-auto border-b border-slate-700/50">
         {TABS.map(t => (
           <button key={t.id} onClick={() => setActiveTab(t.id)}
             className={`px-5 py-2.5 text-sm font-medium border-b-2 transition-colors ${activeTab===t.id ? 'border-brand-500 text-brand-300' : 'border-transparent text-slate-500 hover:text-slate-300'}`}>
@@ -644,6 +646,7 @@ export default function Admin() {
           <AuditLogAdmin />
         </div>
       )}
+      {activeTab === 'plant-knowledge' && <PlantKnowledgeAdmin />}
     </div>
   )
 }

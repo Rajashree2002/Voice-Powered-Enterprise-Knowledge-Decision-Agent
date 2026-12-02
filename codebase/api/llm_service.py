@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import AsyncGenerator, Dict, List, Optional
 
 import httpx
+from fastapi import HTTPException
 import tiktoken
 
 from configs.settings import get_settings
@@ -66,6 +67,7 @@ RULES:
 6. Never guess or hallucinate. If unsure, say "Based on available documentation..."
 7. Cite documents only when they support a factual answer. If the requested information
    is absent, give a brief explanation without [Source N] markers or a Sources footer.
+8. Reply in the current user's language, script and code-switching style.
 
 FORMAT:
 - Lead with the direct answer
@@ -251,6 +253,29 @@ class LLMService:
             f"Answer based only on the context above. Include [Source N] citations."
         )
 
+    async def complete_prompt(self, provider: str, model: Optional[str], system: str, prompt: str) -> str:
+        from api.model_service import model_service
+
+        if provider == "gemini":
+            answer = await model_service.complete_gemini(model, system, prompt)
+        elif provider == "openrouter":
+            answer = await model_service.complete(model, system, prompt)
+        else:
+            try:
+                async with httpx.AsyncClient(timeout=180) as client:
+                    response = await client.post(f"{self.base_url}/api/generate", json={
+                        "model": model or self.model, "system": system, "prompt": prompt,
+                        "stream": False, "options": {"temperature": 0.1, "num_predict": 768},
+                    })
+                    response.raise_for_status()
+                    answer = response.json().get("response", "").strip()
+            except (httpx.HTTPError, ValueError) as error:
+                raise HTTPException(502, "Ollama could not complete the request.") from error
+        if not answer:
+            raise HTTPException(502, "The selected model returned an empty response.")
+        check_output(answer)
+        return answer
+
     async def generate_from_context(
         self,
         query: str,
@@ -274,9 +299,10 @@ class LLMService:
             return {"answer": msg, "low_confidence": True}
 
         prompt = self._build_prompt(query, context, chat_history)
-        if provider == "openrouter":
+        if provider in {"openrouter", "gemini"}:
             from api.model_service import model_service
-            answer = await model_service.complete(model, _SYSTEM_PROMPT, prompt)
+            complete = model_service.complete_gemini if provider == "gemini" else model_service.complete
+            answer = await complete(model, _SYSTEM_PROMPT, prompt)
             check_output(answer)
             return {"answer": answer, "low_confidence": False}
         try:
