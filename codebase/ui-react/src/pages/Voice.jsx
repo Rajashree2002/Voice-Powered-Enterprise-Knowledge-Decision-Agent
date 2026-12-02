@@ -126,28 +126,6 @@ export default function Voice() {
   const [details, setDetails] = useState(null)
   const [submitted, setSubmitted] = useState(null)
   const [knowledgeSaved, setKnowledgeSaved] = useState(false)
-  const [recordings, setRecordings] = useState(null)
-
-  async function refreshRecordings() {
-    try {
-      setRecordings((await api.voiceRecordings()).recordings)
-    } catch (problem) {
-      setError(problem.message)
-    }
-  }
-
-  async function downloadRecording(id, kind) {
-    try {
-      const url = URL.createObjectURL(await api.voiceRecordingFile(id, kind))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `${id}-${kind}.${kind === 'transcript' ? 'jsonl' : 'wav'}`
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } catch (problem) {
-      setError(problem.message)
-    }
-  }
 
   function disconnect() {
     const session = sessionRef.current
@@ -175,22 +153,14 @@ export default function Voice() {
     return () => clearTimeout(timer)
   }, [route.key])
 
-  function end() {
-    disconnect()
-    setStatus('idle')
+  function resetConversation() {
     setTalking(false)
     setMuted(false)
-    setDraft(null)
-    setEditing(false)
-  }
-
-  async function start() {
-    if (sessionRef.current) return
-    setStatus('connecting')
-    setError('')
     setActivity('listening')
-    setMuted(false)
     setDraft(null)
+    setDraftReady(false)
+    setEditing(false)
+    setDetails(null)
     setSubmitted(null)
     setKnowledgeSaved(false)
     setEvidence(null)
@@ -201,6 +171,19 @@ export default function Voice() {
     setOutcome('')
     setTimeToOutcome(null)
     setTranscripts({ operator: '', assistant: '' })
+  }
+
+  function end() {
+    disconnect()
+    resetConversation()
+    setStatus('idle')
+  }
+
+  async function start() {
+    if (sessionRef.current) return
+    resetConversation()
+    setStatus('connecting')
+    setError('')
     let session
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone access requires localhost or HTTPS.')
@@ -378,7 +361,7 @@ export default function Voice() {
     <div className="grid gap-5 lg:grid-cols-2">
       <section className="card space-y-4 p-5">
         <h2 className="font-medium text-white">Conversation</h2>
-        <p className="text-xs text-slate-400">Audio and transcripts are saved to your account.</p>
+        <p className="text-xs text-slate-400">Audio and transcripts are stored on the server. This view clears when the session ends.</p>
         <div className="flex flex-wrap items-center gap-4">
           {status === 'idle' && <button className="btn-primary rounded-full p-4" aria-label="Start voice"
             onClick={start}><Mic size={22} /></button>}
@@ -437,19 +420,6 @@ export default function Voice() {
         </> : <p className="text-sm text-slate-400">Sources appear after a knowledge search.</p>}
       </section>
     </div>
-    <details className="card p-5 space-y-3" onToggle={event => {
-      if (event.currentTarget.open) void refreshRecordings()
-    }}>
-      <summary className="font-medium text-white">Saved voice sessions</summary>
-      <button className="btn-ghost" onClick={refreshRecordings}>Refresh</button>
-      {recordings?.length === 0 && <p className="text-sm text-slate-400">No saved sessions yet.</p>}
-      {recordings?.map(recording => <div key={recording.id} className="flex flex-wrap items-center gap-2 border-t border-slate-700 pt-2">
-        <span className="text-sm text-slate-300">{new Date(recording.saved_at).toLocaleString()}</span>
-        <button className="btn-ghost" onClick={() => downloadRecording(recording.id, 'transcript')}>Transcript</button>
-        <button className="btn-ghost" onClick={() => downloadRecording(recording.id, 'operator')}>Your audio</button>
-        <button className="btn-ghost" onClick={() => downloadRecording(recording.id, 'assistant')}>Copilot audio</button>
-      </div>)}
-    </details>
     {draft && <section className="card space-y-3 p-5">
       <h2 className="font-medium text-white">{draft.kind === 'fault_log' ? 'Fault log draft' : 'Work order draft'}</h2>
       {editing ? <form className="space-y-3" onSubmit={event => { event.preventDefault(); draftAction('edit', { details }) }}>

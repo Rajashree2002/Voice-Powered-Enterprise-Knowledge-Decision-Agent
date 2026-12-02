@@ -1,6 +1,0 @@
-Plant Maintenance Triage SOP
-Fictional pilot workflow for the demo
-
-For a simulated breakdown, record the machine ID, displayed code, impact and whether the alert is recurring. Look for a matching manual and resolved case. Read back the machine, fault, and priority before creating a mock order. Ask the operator to confirm explicitly.
-
-If a cited fix cannot be found, or the operator reports that it did not resolve the fault, offer a mock work order. Read out the order identifier after submission. Use the mock spares catalog for availability.

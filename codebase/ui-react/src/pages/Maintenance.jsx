@@ -47,7 +47,7 @@ function TaskForm({ task, assignees, busy, onSave, onClose }) {
       </label>
       <label className="text-sm text-slate-300">Assigned to
         <select required className="input mt-1" value={draft.assigned_to} onChange={change('assigned_to')}>
-          <option value="">Select a Plant user</option>
+          <option value="">Select a maintenance worker</option>
           {assignees.map(person => <option key={person.user_id} value={person.user_id}>{person.username}</option>)}
         </select>
       </label>
@@ -288,7 +288,7 @@ export default function Maintenance() {
         </div>
         {planner && <label className="text-sm text-slate-300">Assignee
           <select className="input ml-2 w-auto" value={assignee} onChange={event => { setAssignee(event.target.value); setPage(1) }}>
-            <option value="">All Plant users</option>
+            <option value="">All maintenance workers</option>
             {assignees.map(person => <option key={person.user_id} value={person.user_id}>{person.username}</option>)}
           </select>
         </label>}

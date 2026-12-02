@@ -1,17 +1,15 @@
-"""Private recordings and source images for signed-in voice users."""
+"""Server-side recording and authenticated source images for live voice."""
 from contextlib import ExitStack, suppress
 from datetime import datetime, timezone
 from functools import lru_cache
 import json
 from pathlib import Path
-from typing import Literal
 from uuid import UUID
 import wave
 
 import fitz
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Response
-from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from api.plant_actions import plant_user
@@ -77,26 +75,6 @@ class VoiceRecording:
     def __exit__(self, *_):
         self.files.close()
         (self.directory / ".complete").touch()
-
-
-@router.get("/recordings")
-def recordings(user=Depends(plant_user)):
-    root = user_recordings(user.user_id)
-    completed = sorted(root.glob("*/.complete"), key=lambda file: file.stat().st_mtime, reverse=True)
-    return {"recordings": [
-        {"id": file.parent.name, "saved_at": datetime.fromtimestamp(file.stat().st_mtime, timezone.utc)}
-        for file in completed[:50]
-    ]}
-
-
-@router.get("/recordings/{session_id}/{kind}")
-def download_recording(session_id: UUID, kind: Literal["operator", "assistant", "transcript"],
-                       user=Depends(plant_user)):
-    directory = user_recordings(user.user_id) / str(session_id)
-    file = directory / FILES[kind]
-    if not (directory / ".complete").is_file() or not file.is_file():
-        raise HTTPException(404, "Recording not found.")
-    return FileResponse(file, filename=file.name, media_type="audio/wav" if kind != "transcript" else "text/plain")
 
 
 def page_image(file, page_number, render=False):

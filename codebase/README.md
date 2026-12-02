@@ -298,30 +298,13 @@ Open **http://localhost:3000** in your browser.
 
 ## Step 9 — Load Your Data
 
-### Load tickets (the 2000+ IT tickets)
+### Load the sample Plant corpus
 
-1. Open http://localhost:3000/admin
-2. Click the **"Upload"** tab
-3. Under **"Load Tickets CSV"**, click the upload area
-4. Select `input/IT Tickets/merged_tickets_realistic.csv`
-5. Wait ~30 seconds → you'll see "✓ 2001 tickets ingested"
+The [Plant input folder](input/Plant) contains 11 manufacturing PDFs, a spare-parts master, and closed work-order history. Run the Plant migration to initialize the spares table, then use the seed command with the backend running to ingest the PDFs and work orders into Plant.
 
-### Load GitLab Handbook PDFs
-
-For each PDF in your GitLab handbooks folder:
-1. Under **"Upload Document"** in Admin
-2. Select repository: `External` (it's the GitLab public handbook)
-3. Origin: `EXTERNAL`
-4. Click the upload area and select the PDF
-5. Repeat for each handbook
-
-Or use the bulk script (faster):
 ```bash
-# From the backend terminal (with .venv active)
-python scripts/bulk_ingest.py --folder /path/to/gitlab-handbooks --origin EXTERNAL --repository External
-
-# Then ingest tickets
-python scripts/bulk_ingest.py --tickets "input/IT Tickets/merged_tickets_realistic.csv"
+python -m scripts.migrate_v10
+python -m scripts.seed_plant_pilot --email YOUR_ADMIN_EMAIL
 ```
 
 ---

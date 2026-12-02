@@ -20,7 +20,6 @@ COPY ingestion ingestion
 COPY retrieval retrieval
 COPY scripts scripts
 COPY input/Plant input/Plant
-COPY input/Manufacturing input/Manufacturing
 COPY --from=frontend /build/dist ui-react/dist
 RUN groupadd --gid 10001 copilot && useradd --uid 10001 --gid 10001 --create-home copilot \
     && mkdir -p /app/data/uploads && chown -R copilot:copilot /app/data

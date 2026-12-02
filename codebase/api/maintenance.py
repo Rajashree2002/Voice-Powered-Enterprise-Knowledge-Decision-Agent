@@ -13,6 +13,7 @@ from api.plant_actions import plant_engine
 
 router = APIRouter(prefix="/maintenance", tags=["maintenance"])
 PLANNER = "PLANT_MAINTENANCE_PLANNER"
+MAINTENANCE_WORKER = "MAINTENANCE_WORKER"
 PLANT_TODAY = "(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata')::date"
 OPEN = {"scheduled", "in_progress"}
 TASK_FIELDS = "kind, asset, title, details, due_date, repeat_days, assigned_to, department"
@@ -25,9 +26,9 @@ FILTERS = {
     "cancelled": "t.status = 'cancelled'",
     "pending": "review.status = 'pending'",
 }
-PLANT_ASSIGNEE = """is_active AND NULLIF(BTRIM(department), '') IS NOT NULL
-    AND (UPPER(role) = 'PLANT' OR EXISTS (
-        SELECT 1 FROM unnest(access_roles) AS ar(role) WHERE UPPER(ar.role) = 'PLANT'
+MAINTENANCE_ASSIGNEE = f"""is_active AND NULLIF(BTRIM(department), '') IS NOT NULL
+    AND (UPPER(role) IN ('PLANT', '{MAINTENANCE_WORKER}') OR EXISTS (
+        SELECT 1 FROM unnest(access_roles) AS ar(role) WHERE UPPER(ar.role) IN ('PLANT', '{MAINTENANCE_WORKER}')
     ))"""
 PAGE_SIZE = 50
 NOTE = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
@@ -76,7 +77,7 @@ def maintenance_scope(user):
         return "all"
     if can_review(user):
         return "department"
-    if "PLANT" in roles:
+    if roles & {"PLANT", MAINTENANCE_WORKER}:
         return "assigned"
     raise HTTPException(403, "Maintenance access is required.")
 
@@ -98,10 +99,10 @@ def require_planner(user: CurrentUser = Depends(maintenance_user)):
 
 def validate_assignee(connection, user_id, department=None):
     found = connection.execute(text(
-        f"SELECT BTRIM(department) FROM users WHERE user_id = :uid AND {PLANT_ASSIGNEE} FOR SHARE"
+        f"SELECT BTRIM(department) FROM users WHERE user_id = :uid AND {MAINTENANCE_ASSIGNEE} FOR SHARE"
     ), {"uid": user_id}).scalar()
     if not found or (department and found.lower() != department.lower()):
-        raise HTTPException(422, "Select an active Plant user in the task's department.")
+        raise HTTPException(422, "Select an active maintenance worker in the task's department.")
     return found
 
 
@@ -164,7 +165,7 @@ def list_assignees(user: CurrentUser = Depends(require_planner)):
     with plant_engine().connect() as connection:
         rows = connection.execute(text(
             f"""SELECT user_id, username, BTRIM(department) AS department FROM users
-            WHERE {PLANT_ASSIGNEE}
+            WHERE {MAINTENANCE_ASSIGNEE}
               AND (CAST(:department AS TEXT) IS NULL OR LOWER(BTRIM(department)) = LOWER(:department))
             ORDER BY username, user_id"""
         ), {"department": department}).mappings().all()

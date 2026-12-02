@@ -130,11 +130,11 @@ export default function Dashboard() {
               className="px-5 py-2.5 bg-white text-indigo-700 font-semibold text-sm rounded-xl hover:bg-blue-50 transition-colors shadow-sm">
               Start Chatting
             </button>
-            <button
+            {(isAdmin || userRoles.has('PLANT')) && <button
               onClick={() => navigate('/voice', { state: { startVoice: true } })}
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-white/15 text-white font-medium text-sm rounded-xl hover:bg-white/25 transition-colors border border-white/20">
               <Mic size={16} /> Start Voice
-            </button>
+            </button>}
             {!isAdmin && (
               <button
                 onClick={() => navigate('/repositories')}

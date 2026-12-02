@@ -3,25 +3,11 @@ import argparse
 import csv
 import getpass
 from io import StringIO
-from pathlib import Path
 import time
 
-import fitz
 import httpx
 
-PLANT = Path(__file__).resolve().parents[1] / "input/Plant"
-
-
-def pdf_content(source):
-    with fitz.open() as document:
-        page = document.new_page()
-        space_left = page.insert_textbox(
-            fitz.Rect(55, 55, page.rect.width - 55, page.rect.height - 55),
-            source.read_text(encoding="utf-8"), fontsize=12,
-        )
-        if space_left < 0:
-            raise ValueError(f"The demo text does not fit on a page: {source.name}")
-        return document.tobytes()
+from ingestion.plant_corpus import history_tickets, plant_documents
 
 
 def json_result(response):
@@ -44,30 +30,33 @@ def wait_for_job(client, entry):
 def seed(client):
     existing = json_result(client.get("/repositories/Plant/documents", params={"limit": 100}))
     filenames = {row.get("source_file") for row in existing["documents"]}
-    for source in sorted(PLANT.glob("*.txt")):
-        filename = source.with_suffix(".pdf").name
-        if filename in filenames:
+    for source, department, _ in plant_documents():
+        if source.name in filenames:
             continue
-        wait_for_job(client, json_result(client.post(
-            "/ingest/file", files={"file": (filename, pdf_content(source), "application/pdf")},
-            data={"repository": "Plant", "department": "Plant"},
-        )))
-    tickets = PLANT / "maintenance-tickets.csv"
-    with tickets.open(encoding="utf-8", newline="") as source:
-        reader = csv.DictReader(source)
-        missing = []
-        for row in reader:
-            lookup = json_result(client.get("/tickets/search", params={"q": row["id"], "category": "Plant"}))
-            if not any(ticket["ticket_id"] == row["id"] for ticket in lookup["tickets"]):
-                missing.append(row)
-        if not missing:
-            return
-        output = StringIO(newline="")
-        writer = csv.DictWriter(output, fieldnames=reader.fieldnames)
-        writer.writeheader()
-        writer.writerows(missing)
+        with source.open("rb") as pdf:
+            job = json_result(client.post(
+                "/ingest/file", files={"file": (source.name, pdf, "application/pdf")},
+                data={"repository": "Plant", "department": department},
+            ))
+        wait_for_job(client, job)
+
+    known = set()
+    page = 1
+    while True:
+        result = json_result(client.get("/tickets", params={"category": "Plant", "page": page, "page_size": 100}))
+        known.update(ticket["ticket_id"] for ticket in result["tickets"])
+        if page >= result["total_pages"]:
+            break
+        page += 1
+    missing = [ticket for ticket in history_tickets() if ticket["ticket_id"] not in known]
+    if not missing:
+        return
+    output = StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=list(missing[0]))
+    writer.writeheader()
+    writer.writerows(missing)
     wait_for_job(client, json_result(client.post(
-        "/ingest/tickets", files={"file": (tickets.name, output.getvalue().encode("utf-8"), "text/csv")},
+        "/ingest/tickets", files={"file": ("13_work_order_history.csv", output.getvalue().encode("utf-8"), "text/csv")},
     )))
 
 

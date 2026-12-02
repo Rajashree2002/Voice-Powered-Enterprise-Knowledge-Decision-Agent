@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from api.auth import CurrentUser
+from api.access_control import allowed_repositories, ticket_visible
 from api.maintenance import ReviewUpdate, ScheduleTask, can_review, can_schedule, maintenance_scope, next_due_date
 
 
@@ -46,3 +47,11 @@ class MaintenanceTests(unittest.TestCase):
     def test_rejecting_requires_a_reason(self):
         with self.assertRaises(ValidationError):
             ReviewUpdate(decision="rejected", note=" ")
+
+    def test_maintenance_worker_does_not_inherit_plant_data_access(self):
+        roles = ["EMPLOYEE", "MAINTENANCE_WORKER", "FINANCE"]
+        user = CurrentUser(user_id=str(uuid4()), email="test@example.test", username="test",
+                           department="Finance", access_roles=roles)
+        self.assertEqual(maintenance_scope(user), "assigned")
+        self.assertEqual(allowed_repositories(roles), ["Finance"])
+        self.assertFalse(ticket_visible({"category": "Plant"}, roles))

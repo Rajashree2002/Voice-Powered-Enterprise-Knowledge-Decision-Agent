@@ -1,0 +1,25 @@
+part_no,description,machine_type,class,min_stock,on_hand,lead_time_days,bin,unit_cost_inr,below_min,defined_in
+SP-FLT-04,"Chiller air filter, spindle chiller","VMC-650, HMC-500",A,4,6,3,A-12-03,850,NO,POL-STR-003
+SP-SW-11,Chiller flow switch,"VMC-650, HMC-500",A,2,1,10,A-12-05,6400,YES,POL-STR-003
+SP-FAN-02,Drive cabinet cooling fan,"VMC-650, HMC-500",B,2,3,7,A-14-01,2300,NO,POL-STR-003
+SP-DRV-15,"Spindle drive module, 15 kW",VMC-650,A,1,1,35,S-02-01,285000,NO,POL-STR-003
+SP-CRT-40,Spindle cartridge assembly BT40 (exchange unit),VMC-650,A,1,0,45,S-01-01,640000,YES,POL-STR-003
+SP-SNS-07,Spindle orient proximity sensor,"VMC-650, HMC-500",B,3,4,5,A-15-02,4100,NO,POL-STR-003
+SP-SPR-12,Draw bar disc spring pack,"VMC-650, HMC-500",B,2,2,21,A-16-04,15600,NO,POL-STR-003
+AT-ARM-24,ATC arm assembly,VMC-650,A,1,0,60,S-03-02,210000,YES,POL-STR-003
+AT-SNS-03,ATC arm home sensor,"VMC-650, HMC-500",B,3,5,4,A-17-01,3200,NO,POL-STR-003
+AX-BSN-20,"Ballscrew nut kit, Z axis",VMC-650,B,1,1,30,S-04-01,92000,NO,POL-STR-003
+LB-PMP-05,Automatic way lubrication pump,"VMC-650, HMC-500",B,1,2,14,A-18-03,27500,NO,POL-STR-003
+CL-FLT-08,Coolant filter cartridge,"VMC-650, HMC-500",C,10,14,2,K-01,600,NO,POL-STR-003
+PN-REG-06,Air filter-regulator unit,"VMC-650, HMC-500",C,2,3,3,K-04,5200,NO,POL-STR-003
+SP-BLT-21,"Spindle drive belt, poly-V (HMC-500)",HMC-500,B,2,3,7,A-14-04,3100,NO,MAN-CNC-004
+SP-CRT-41,"Spindle cartridge assembly BT40, HMC (exchange unit)",HMC-500,A,1,1,45,S-01-02,610000,NO,MAN-CNC-004
+PL-SNS-04,Pallet clamp proximity sensor,HMC-500,B,2,3,5,A-17-03,3600,NO,MAN-CNC-004
+PL-CYL-02,Pallet clamp cylinder seal kit,HMC-500,B,1,1,14,A-16-06,8800,NO,MAN-CNC-004
+UT-FLT-01,CMP-37 air filter element,CMP-37,B,2,3,7,B-02-01,3400,NO,MAN-UTL-001
+UT-FLT-02,CMP-37 oil filter,CMP-37,B,2,4,7,B-02-02,1900,NO,MAN-UTL-001
+UT-SEP-01,CMP-37 air-oil separator element,CMP-37,A,1,1,14,B-02-03,11200,NO,MAN-UTL-001
+UT-OIL-01,"Compressor oil, synthetic, 20 L",CMP-37,C,1,2,5,Lube room,14800,NO,MAN-UTL-001
+UT-DRN-01,"Auto drain valve, zero-loss",CMP-37,B,1,0,10,B-02-04,8600,YES,MAN-UTL-001
+CV-PIN-10,Chip conveyor hinge pin set (10),Chip conveyor,C,6,8,7,K-06,950,NO,SOP-EHS-008
+CV-MTR-02,Chip conveyor gear motor 0.2 kW,Chip conveyor,B,1,1,21,S-05-01,17500,NO,SOP-EHS-008

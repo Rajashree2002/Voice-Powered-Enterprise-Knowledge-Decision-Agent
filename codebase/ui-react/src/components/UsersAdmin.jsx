@@ -2,7 +2,10 @@ import { useState, useEffect } from 'react'
 import { api } from '../services/api'
 import { Users, Edit2, Key, Plus, Check, X, AlertCircle, Eye, EyeOff } from 'lucide-react'
 
-const ALL_ROLES = ['EMPLOYEE', 'MANAGER', 'HR', 'FINANCE', 'IT_ADMIN', 'EXECUTIVE', 'PLANT', 'PLANT_MAINTENANCE_PLANNER']
+const ALL_ROLES = [
+  'EMPLOYEE', 'MANAGER', 'HR', 'FINANCE', 'IT', 'ENGINEERING', 'PROJECTS', 'EXTERNAL',
+  'IT_ADMIN', 'EXECUTIVE', 'PLANT', 'MAINTENANCE_WORKER', 'PLANT_MAINTENANCE_PLANNER',
+]
 const PRIMARY_ROLES = ['employee', 'manager', 'admin']
 const DEPARTMENTS = [
   'Engineering', 'Human Resources', 'Finance', 'Information Technology',

@@ -43,8 +43,6 @@ export const api = {
 
   // ── Chat ────────────────────────────────────────────────────────────────────
   chat: (body) => request('/chat', { method: 'POST', body: JSON.stringify(body) }),
-  voiceRecordings: () => request('/voice/recordings'),
-  voiceRecordingFile: (id, kind) => request(`/voice/recordings/${id}/${kind}`, {}, response => response.blob()),
   voiceReference: (docId, page, signal) =>
     request(`/voice/references/${docId}/${page}`, { signal }, response => response.blob()),
   maintenanceTasks: (status, page, assignee) =>

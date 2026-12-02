@@ -47,7 +47,8 @@ export default function Layout() {
   const hasPlantAccess = isAdmin || userRoles.has('PLANT')
   const availableNav = NAV.filter(item => {
     if (item.to === '/voice') return hasPlantAccess
-    if (item.to === '/maintenance') return hasPlantAccess || (userRoles.has('MANAGER') && user?.department?.trim())
+    if (item.to === '/maintenance') return hasPlantAccess || userRoles.has('MAINTENANCE_WORKER') ||
+      (userRoles.has('MANAGER') && user?.department?.trim())
     return true
   })
   const navItems = isAdmin

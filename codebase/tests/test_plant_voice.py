@@ -15,7 +15,7 @@ from pydantic import SecretStr
 from api.auth import CurrentUser, decode_token
 from api.plant_actions import OrderDetails, draft_order, submit_order
 from api.voice import VoiceSession, explicit_confirmation, preserve_identifiers, router
-from api.voice_media import VoiceRecording, page_image
+from api.voice_media import VoiceRecording, page_image, router as voice_media_router
 
 
 def operator():
@@ -217,6 +217,14 @@ class VoiceTurnTests(IsolatedAsyncioTestCase):
 
 
 class VoiceMediaTests(TestCase):
+    def test_saved_recordings_have_no_http_listing_or_download(self):
+        app = FastAPI()
+        app.include_router(voice_media_router)
+        with TestClient(app) as client:
+            self.assertEqual(client.get("/voice/recordings").status_code, 404)
+            for kind in ("operator", "assistant", "transcript"):
+                self.assertEqual(client.get(f"/voice/recordings/{uuid4()}/{kind}").status_code, 404)
+
     def test_recording_persists_two_playable_tracks_and_timestamped_transcript(self):
         import wave
 

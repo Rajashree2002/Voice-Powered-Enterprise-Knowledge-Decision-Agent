@@ -13,8 +13,6 @@
 !input/
 !input/Plant/
 !input/Plant/**
-!input/Manufacturing/
-!input/Manufacturing/**
 !ui-react/
 !ui-react/**
 **/.env*

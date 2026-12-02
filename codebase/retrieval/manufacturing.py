@@ -1,40 +1,43 @@
 """The curated manufacturing knowledge base and its independent Qdrant index."""
-import csv
-import json
-from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 import numpy as np
 
 from configs.settings import get_settings
-from ingestion.idp_pipeline import Chunk
+from ingestion.idp_pipeline import Chunk, chunk_document, process_pdf
+from ingestion.plant_corpus import history_tickets, plant_documents, spares_rows
 from retrieval.vector_store import VectorStore
 
-INPUT = Path(__file__).resolve().parents[1] / "input"
+def corpus_id(key):
+    return str(uuid5(NAMESPACE_URL, "sriperumbudur-corpus/" + key))
 
 
 def knowledge_chunks():
-    references = json.loads((INPUT / "Manufacturing/references.json").read_text(encoding="utf-8"))
-    for ref in references:
-        chunk_id = str(uuid5(NAMESPACE_URL, ref["url"] + "#" + ref["title"]))
-        yield Chunk(chunk_id=chunk_id, doc_id=chunk_id, content=f"{ref['title']}\n{ref['content']}",
-                    section_title=ref["title"], source_file=ref["source"], source_url=ref["url"],
-                    repository="Manufacturing", department="Manufacturing", doc_type="Guide",
-                    doc_origin="EXTERNAL", chunk_keywords=ref["keywords"])
-    plant = INPUT / "Plant"
-    for document in sorted(plant.glob("*.txt")):
-        chunk_id = str(uuid5(NAMESPACE_URL, "manufacturing-demo/" + document.name))
-        yield Chunk(chunk_id=chunk_id, doc_id=chunk_id, content=document.read_text(encoding="utf-8"),
-                    section_title=document.stem, source_file=document.with_suffix(".pdf").name,
-                    page_number=1, repository="Plant", department="Plant", doc_type="Guide", access_roles=["PLANT"])
-    with (plant / "maintenance-tickets.csv").open(encoding="utf-8", newline="") as ticket_file:
-        for ticket in csv.DictReader(ticket_file):
-            identifier = ticket["id"]
-            chunk_id = str(uuid5(NAMESPACE_URL, "manufacturing-demo/" + identifier))
-            yield Chunk(chunk_id=chunk_id, doc_id=chunk_id, ticket_id=identifier,
-                        content=f"{identifier} {ticket['subject']}\n{ticket['description']}\n{ticket['resolution']}",
-                        section_title=ticket["subject"], source_file=identifier, category="Plant",
-                        repository="Plant", department="Plant", doc_type="Ticket", access_roles=["PLANT"])
+    access = {"repository": "Plant", "access_roles": ["PLANT"], "doc_origin": "INTERNAL"}
+    for path, department, doc_type in plant_documents():
+        document = process_pdf(str(path))
+        document.doc_id = corpus_id(path.name)
+        document.source_file = path.name
+        for index, chunk in enumerate(chunk_document(document, doc_type, department)):
+            chunk.chunk_id = corpus_id(f"{path.name}/{index}")
+            chunk.repository = access["repository"]
+            chunk.access_roles = access["access_roles"]
+            chunk.doc_origin = access["doc_origin"]
+            yield chunk
+    inventory = "12_spares_master.csv"
+    for index, part in enumerate(spares_rows()):
+        identifier = part["part_no"]
+        yield Chunk(chunk_id=corpus_id(identifier), doc_id=corpus_id(inventory), chunk_index=index,
+                    content="\n".join(f"{key.replace('_', ' ').capitalize()}: {value}" for key, value in part.items()),
+                    section_title=f"{identifier} {part['description']}", source_file=inventory,
+                    department="Stores / Maintenance", doc_type="Inventory", **access)
+    history = "13_work_order_history.csv"
+    for index, ticket in enumerate(history_tickets()):
+        identifier = ticket["ticket_id"]
+        yield Chunk(chunk_id=corpus_id(identifier), doc_id=corpus_id(history), chunk_index=index, ticket_id=identifier,
+                    content=f"{identifier} {ticket['subject']}\n{ticket['description']}\n{ticket['resolution']}",
+                    section_title=ticket["subject"], source_file=history, category="Plant", department="Maintenance",
+                    doc_type="Ticket", **access)
 
 
 def build_manufacturing_store():
