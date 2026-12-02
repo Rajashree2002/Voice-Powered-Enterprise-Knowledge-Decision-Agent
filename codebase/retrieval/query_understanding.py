@@ -214,7 +214,7 @@ _PHONE_PATTERN = re.compile(r'\b(?:\+\d{1,3}[\s\-]?)?\(?\d{3}\)?[\s\-]?\d{3}[\s\
 #   TCK000002        (2-8 uppercase letters directly followed by 4+ digits —
 #                     covers TCK/OPS/SEC-style IDs from CSV ticket exports,
 #                     which have no hyphen separator)
-_TICKET_ID = re.compile(r'\b(PLANT-DEMO-\d+|[A-Z]{2,8}-\d+|INC\d{4,}|REQ\d+|[A-Z]{2,8}\d{4,})\b')
+_TICKET_ID = re.compile(r'\b(WO-\d{4}-\d+|PLANT-DEMO-\d+|[A-Z]{2,8}-\d+|INC\d{4,}|REQ\d+|[A-Z]{2,8}\d{4,})\b')
 
 
 # ════════════════════════════════════════════════════════════════

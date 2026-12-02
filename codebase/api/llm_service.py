@@ -253,7 +253,8 @@ class LLMService:
             f"Answer based only on the context above. Include [Source N] citations."
         )
 
-    async def complete_prompt(self, provider: str, model: Optional[str], system: str, prompt: str) -> str:
+    async def complete_prompt(self, provider: str, model: Optional[str], system: str, prompt: str,
+                              *, max_tokens: Optional[int] = None) -> str:
         from api.model_service import model_service
 
         if provider == "gemini":
@@ -263,10 +264,13 @@ class LLMService:
         else:
             try:
                 async with httpx.AsyncClient(timeout=180) as client:
-                    response = await client.post(f"{self.base_url}/api/generate", json={
+                    payload = {
                         "model": model or self.model, "system": system, "prompt": prompt,
-                        "stream": False, "options": {"temperature": 0.1, "num_predict": 768},
-                    })
+                        "stream": False, "options": {"temperature": 0.1, "num_predict": max_tokens or 768},
+                    }
+                    if max_tokens is not None:
+                        payload["think"] = False
+                    response = await client.post(f"{self.base_url}/api/generate", json=payload)
                     response.raise_for_status()
                     answer = response.json().get("response", "").strip()
             except (httpx.HTTPError, ValueError) as error:

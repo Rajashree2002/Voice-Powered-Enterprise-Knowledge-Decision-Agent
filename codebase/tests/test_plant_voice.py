@@ -1,5 +1,7 @@
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, patch
@@ -13,6 +15,7 @@ from pydantic import SecretStr
 from api.auth import CurrentUser, decode_token
 from api.plant_actions import OrderDetails, draft_order, submit_order
 from api.voice import VoiceSession, explicit_confirmation, preserve_identifiers, router
+from api.voice_media import VoiceRecording, page_image
 
 
 def operator():
@@ -62,12 +65,16 @@ class DraftTests(TestCase):
             yield upstream
 
         settings = SimpleNamespace(gemini_api_key=SecretStr("test-key"), gemini_live_model="test-model")
-        with (patch("api.voice.live_connection", new=connection),
+        with (TemporaryDirectory() as archive,
+              patch("api.voice_media.get_settings", return_value=SimpleNamespace(voice_sessions_dir=archive)),
+              patch("api.voice.live_connection", new=connection),
               patch("api.voice.get_settings", return_value=settings),
               patch("api.voice.get_current_user", new=AsyncMock(return_value=operator()))):
             with TestClient(app).websocket_connect("/voice/live") as socket:
                 socket.send_json({"type": "auth", "token": "test-token"})
-                self.assertEqual(socket.receive_json(), {"type": "ready"})
+                ready = socket.receive_json()
+                self.assertEqual(ready["type"], "ready")
+                self.assertTrue(ready["session_id"])
         setup = json.loads(upstream.send.await_args.args[0])["setup"]
         self.assertEqual(setup["model"], "models/test-model")
         self.assertEqual(setup["generationConfig"]["responseModalities"], ["AUDIO"])
@@ -85,11 +92,14 @@ class VoiceTurnTests(IsolatedAsyncioTestCase):
             {"serverContent": {"inputTranscription": {"text": "CNC 2"}}},
             {"serverContent": {"interrupted": True}},
             {"serverContent": {"turnComplete": True}},
+            {"toolCall": {"functionCalls": [{"id": "1", "name": "search_knowledge", "args": {"query": "CNC 2"}}]}},
             {"serverContent": {"modelTurn": {"parts": [{"inlineData": {
                 "data": "AAA=", "mimeType": "audio/pcm;rate=24000",
             }}]}}},
             {"serverContent": {"turnComplete": True}},
         ]), "test")
+        session.call = AsyncMock(return_value={"answer": "Use the manual."})
+        session.send = AsyncMock()
         await session.google_to_browser()
         output = [call.args[0] for call in browser.send_json.await_args_list]
         self.assertIsNotNone(next(event["latency_ms"] for event in output if event["type"] == "audio"))
@@ -121,6 +131,7 @@ class VoiceTurnTests(IsolatedAsyncioTestCase):
             }}]}}},
             {"serverContent": {"turnComplete": True}},
         ])
+        session.output_allowed = True
         await session.google_to_browser()
         self.assertTrue(session.read_back)
         browser.send_json.assert_awaited_with({"type": "draft_ready"})
@@ -135,3 +146,108 @@ class VoiceTurnTests(IsolatedAsyncioTestCase):
         self.assertEqual(session.call.await_count, 4)
         responses = session.send.await_args.args[0]["toolResponse"]["functionResponses"]
         self.assertIn("error", responses[4]["response"])
+
+    async def test_greeting_only_after_initial_silence(self):
+        session = VoiceSession(SimpleNamespace(), None, "test")
+        session.send = AsyncMock()
+        with patch("api.voice.GREETING_DELAY", .01):
+            await session.greet_if_silent()
+            self.assertIn("in English", session.send.await_args.args[0]["realtimeInput"]["text"])
+            session.send.reset_mock()
+            session.heard_user.set()
+            await session.greet_if_silent()
+        session.send.assert_not_awaited()
+
+    async def test_unanswered_microphone_turn_recovers_through_gemini_speech(self):
+        session = VoiceSession(SimpleNamespace(send_json=AsyncMock()), None, "test")
+        session.mic_turn = 1
+        session.send = AsyncMock()
+        session.answer_question = AsyncMock(return_value={"answer": "See the spindle manual."})
+        with (patch("api.voice.asyncio.sleep", new_callable=AsyncMock),
+              patch("api.voice.recover_transcript", return_value=("Spindle alarm E-204", "en")) as recover,
+              patch("api.voice.get_current_user", new=AsyncMock(return_value=operator()))):
+            await session.recover_turn(1, b"\x00\x00")
+            await session.recover_turn(1, b"\x00\x00")
+        recover.assert_called_once()
+        session.answer_question.assert_awaited_once()
+        self.assertEqual(session.transcript, "Spindle alarm E-204")
+        self.assertIn("English", session.send.await_args.args[0]["realtimeInput"]["text"])
+        self.assertIn("See the spindle manual.", session.send.await_args.args[0]["realtimeInput"]["text"])
+
+    async def test_outside_scope_never_retrieves_or_answers_from_external_knowledge(self):
+        session = VoiceSession(SimpleNamespace(send_json=AsyncMock()), None, "test")
+        session.transcript = "Why does the Moon change shape?"
+        llm = SimpleNamespace(complete_prompt=AsyncMock(return_value="OUT_OF_SCOPE"))
+        with (patch("api.main.llm_service", llm),
+              patch("api.chat_modes.manufacturing_answer", new_callable=AsyncMock) as search):
+            self.assertTrue((await session.answer_question(operator()))["out_of_scope"])
+            search.assert_not_awaited()
+        self.assertEqual(llm.complete_prompt.await_count, 1)
+
+    async def test_external_knowledge_requires_a_manufacturing_rag_miss(self):
+        session = VoiceSession(SimpleNamespace(send_json=AsyncMock()), None, "test")
+        session.transcript = "What is a lathe?"
+        llm = SimpleNamespace(complete_prompt=AsyncMock(side_effect=["MANUFACTURING", "General workshop guidance."]))
+        with (patch("api.main.llm_service", llm),
+              patch("api.main.manufacturing_store", object()),
+              patch("api.main.hybrid_engine", SimpleNamespace(_get_reranker=object())),
+              patch("api.chat_modes.manufacturing_answer", new=AsyncMock(return_value=(None, [], "lathe"))) as search):
+            result = await session.answer_question(operator())
+        search.assert_awaited_once()
+        self.assertTrue(result["external_knowledge"])
+        self.assertEqual(llm.complete_prompt.await_count, 2)
+
+    async def test_grounded_voice_answer_keeps_its_sources_without_external_knowledge(self):
+        browser = SimpleNamespace(send_json=AsyncMock())
+        session = VoiceSession(browser, None, "test")
+        session.transcript = "What does the lathe manual say?"
+        llm = SimpleNamespace(complete_prompt=AsyncMock(return_value="MANUFACTURING"))
+        citation = {"source": "Machine Manual.pdf", "page": 2, "score": .9}
+        reference = {"doc_id": "demo", "source": citation["source"], "page": 2}
+        with (patch("api.main.llm_service", llm),
+              patch("api.main.manufacturing_store", object()),
+              patch("api.main.hybrid_engine", SimpleNamespace(_get_reranker=object())),
+              patch("api.chat_modes.manufacturing_answer",
+                    new=AsyncMock(return_value=("See the manual. [Source 1]", [citation], "lathe"))),
+              patch("api.voice.citation_images", new=AsyncMock(return_value=[reference]))):
+            result = await session.answer_question(operator())
+        self.assertEqual(result["sources"], [{"number": 1, "source": citation["source"], "page": 2}])
+        self.assertEqual(browser.send_json.await_args.args[0]["images"], [reference])
+        self.assertEqual(llm.complete_prompt.await_count, 1)
+
+
+class VoiceMediaTests(TestCase):
+    def test_recording_persists_two_playable_tracks_and_timestamped_transcript(self):
+        import wave
+
+        user, session_id = operator(), uuid4()
+        with (TemporaryDirectory() as archive,
+              patch("api.voice_media.get_settings", return_value=SimpleNamespace(voice_sessions_dir=archive))):
+            with VoiceRecording(user.user_id, session_id) as recording:
+                recording.audio("operator", b"\x00\x01")
+                recording.audio("assistant", b"\x00\x01")
+                recording.text("assistant", "Hi")
+            folder = Path(archive, user.user_id, str(session_id))
+            self.assertTrue((folder / ".complete").is_file())
+            for name, rate in (("operator", 16000), ("assistant", 24000)):
+                with wave.open(str(folder / f"{name}.wav"), "rb") as track:
+                    self.assertEqual(track.getframerate(), rate)
+                    self.assertEqual(track.readframes(1), b"\x00\x01")
+            message = json.loads((folder / "transcript.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual(message["speaker"], "assistant")
+            self.assertEqual(message["text"], "Hi")
+            self.assertTrue(message["timestamp"])
+
+    def test_cited_page_with_a_diagram_has_a_png_preview(self):
+        import fitz
+
+        with TemporaryDirectory() as archive:
+            file = Path(archive, "sample.pdf")
+            with fitz.open() as document:
+                page = document.new_page()
+                page.insert_text((100, 100), "Plain text")
+                page = document.new_page()
+                page.draw_polyline([(100, 100), (170, 50), (210, 120)], closePath=True)
+                document.save(file)
+            self.assertIsNone(page_image(file, 1, True))
+            self.assertTrue(page_image(file, 2, True).startswith(b"\x89PNG"))

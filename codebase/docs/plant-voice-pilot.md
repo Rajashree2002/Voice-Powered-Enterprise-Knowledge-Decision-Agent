@@ -2,9 +2,13 @@
 
 ## Local setup
 
-The voice console is available at `/voice` for administrators and users with the `PLANT` role. Grant it in **Admin → Users**. The browser must run on localhost or HTTPS for microphone access. Choose hands-free or push-to-talk, select **Manufacturing RAG** for the knowledge-base demo, then select **Start voice**. End the session to change the knowledge mode.
+Open **Start Voice** from Home or use the microphone in **Voice Copilot**. The browser must run on localhost or HTTPS. Gemini Live follows the operator's spoken language. After four seconds of initial silence it asks how it can help, in English. **End voice** releases the microphone. In hands-free mode, speak to interrupt playback.
 
-Text and voice start in **General chat**. **Manufacturing RAG** searches the separate `manufacturing_knowledge` Qdrant collection and gives a labeled general answer when a manufacturing source cannot answer the question. **Workspace RAG** in text chat searches the existing repositories and bundles. The manufacturing collection is seeded at backend startup from the [manufacturing reference passages](../input/Manufacturing/references.json) and the fictional [Plant demo files](../input/Plant). Only users with Plant access can retrieve the Plant demo records. Set `MANUFACTURING_COLLECTION` to use a different collection name.
+Voice requires an administrator or a user with the `PLANT` role. It searches manufacturing RAG first, gives labeled general manufacturing guidance when it finds no usable evidence, and declines unrelated questions. The Evidence panel links to sources and displays cited PDF pages with images or diagrams. Set `VOICE_OLLAMA_MODEL` to an installed Ollama model for voice knowledge routing and retrieval.
+
+Open **Saved voice sessions** to download the operator WAV, Copilot WAV, or timestamped JSONL transcript. The app stores the files under `data/voice_sessions` by default. Set `VOICE_SESSIONS_DIR` to change the server directory.
+
+For recovery when Gemini misses a microphone turn, install the public Faster Whisper base model locally with `hf download Systran/faster-whisper-base config.json model.bin tokenizer.json vocabulary.txt --local-dir data/models/whisper-base`. Override the directory with `WHISPER_MODEL_DIR`. Gemini Live still generates the spoken reply.
 
 Configure `GEMINI_API_KEY` in the ignored server file `configs/.env` or the backend process environment. `GEMINI_LIVE_MODEL` and `GEMINI_TEXT_MODEL` override the configured model names. The server sends the pilot audio and Plant retrieval results to Gemini. Only a site-approved corpus should be used with real plant material. The supplied Plant files are fictional training examples.
 
@@ -18,6 +22,12 @@ python -m scripts.seed_plant_pilot --email YOUR_ADMIN_EMAIL
 ```
 
 Run the seeder with the backend running. It prompts for the admin password, loads three PDFs and two maintenance tickets, and skips existing filenames and ticket IDs.
+
+## Maintenance access and approvals
+
+In **Admin → Users**, set each user's department and role. Administrators can view maintenance tasks, update history, work orders, and fault logs across departments. Managers can manage schedules and review updates in their own department. Workers with Plant access see their assignments and the work orders or fault logs they submitted.
+
+Workers request a start or completion from **Maintenance → Scheduled tasks**. Managers approve or reject requests in **Pending approval**. PostgreSQL records the requester, reviewer, timestamps, and notes. An approved completion of a recurring preventive task schedules its next occurrence.
 
 ## Demo sequence
 

@@ -1,6 +1,6 @@
 import React from 'react'
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, FolderOpen, FileText, Ticket, MessageSquare, Settings, Brain, LogOut, KeyRound, ShieldCheck, Mic } from 'lucide-react'
+import { LayoutDashboard, FolderOpen, FileText, Ticket, MessageSquare, Settings, Brain, LogOut, KeyRound, ShieldCheck, Mic, Wrench } from 'lucide-react'
 import clsx from 'clsx'
 import { useAuth } from '../../context/AuthContext'
 import logo from './logo.png'
@@ -14,6 +14,7 @@ const NAV = [
   { to: '/tickets',      icon: Ticket,            label: 'Tickets' },
   { to: '/chat',         icon: MessageSquare,     label: 'Chat Assistant' },
   { to: '/voice',        icon: Mic,               label: 'Voice Copilot' },
+  { to: '/maintenance', icon: Wrench,            label: 'Maintenance' },
 ]
 
 const ADMIN_ROLES = ['ADMIN', 'IT_ADMIN', 'EXECUTIVE']
@@ -43,7 +44,12 @@ export default function Layout() {
   ])
   const isAdmin = ADMIN_ROLES.some(r => userRoles.has(r))
 
-  const availableNav = NAV.filter(item => item.to !== '/voice' || isAdmin || userRoles.has('PLANT'))
+  const hasPlantAccess = isAdmin || userRoles.has('PLANT')
+  const availableNav = NAV.filter(item => {
+    if (item.to === '/voice') return hasPlantAccess
+    if (item.to === '/maintenance') return hasPlantAccess || (userRoles.has('MANAGER') && user?.department?.trim())
+    return true
+  })
   const navItems = isAdmin
     ? [...availableNav, { to: '/admin', icon: Settings, label: 'Admin' }]
     : [...availableNav, { to: '/access-requests', icon: ShieldCheck, label: 'Request Access' }]

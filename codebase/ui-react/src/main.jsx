@@ -16,6 +16,7 @@ import DocumentSource from './pages/DocumentSource'
 import Tickets from './pages/Tickets'
 import Chat from './pages/Chat'
 import Voice from './pages/Voice'
+import Maintenance from './pages/Maintenance'
 import Admin from './pages/Admin'
 import AccessRequests from './pages/AccessRequests'
 
@@ -45,6 +46,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="/tickets" element={<Tickets />} />
             <Route path="/chat" element={<Chat />} />
             <Route path="/voice" element={<Voice />} />
+            <Route path="/maintenance" element={<Maintenance />} />
             <Route path="/admin" element={<Admin />} />
             <Route path="/access-requests" element={<AccessRequests />} />
           </Route>

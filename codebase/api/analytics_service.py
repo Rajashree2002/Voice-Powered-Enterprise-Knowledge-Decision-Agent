@@ -11,7 +11,7 @@ Tracks every query and builds the admin analytics dashboard:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
 from sqlalchemy import create_engine, text
@@ -68,16 +68,25 @@ class AnalyticsService:
             logger.warning(f"Analytics log failed: {e}")
 
     def get_dashboard_metrics(self, days: int = 7, *, user_id: str,
-                              user_roles: Optional[List[str]] = None, user_email: Optional[str] = None) -> Dict:
+                              user_roles: Optional[List[str]] = None, user_email: Optional[str] = None,
+                              start_date: Optional[date] = None, end_date: Optional[date] = None) -> Dict:
         """Consolidated activity for ADMIN; personal activity for all other users."""
         if not user_id or user_id == 'anonymous':
             raise ValueError('A signed-in user is required for dashboard metrics')
         from api.access_control import DOCUMENT_VISIBLE, REPOSITORY_VISIBLE, access_parameters
-        since = datetime.utcnow() - timedelta(days=days)
-        activity_params = {'since': since, 'uid': user_id}
+        activity_params = {'uid': user_id}
+        if start_date is not None and end_date is not None:
+            activity_where = "timestamp >= :start_date AND timestamp < (CAST(:end_date AS date) + 1)"
+            activity_params.update(start_date=start_date, end_date=end_date)
+            period_days = (end_date - start_date).days + 1
+        else:
+            activity_where = "timestamp > :since"
+            activity_params['since'] = datetime.utcnow() - timedelta(days=days)
+            period_days = days
         visibility_params = access_parameters(user_roles)
         consolidated = 'ADMIN' in {str(role).upper() for role in (user_roles or [])}
-        activity_where = 'timestamp > :since' + ('' if consolidated else ' AND user_id = :uid')
+        if not consolidated:
+            activity_where += ' AND user_id = :uid'
         try:
             with self.engine.connect() as conn:
                 # Overall stats
@@ -144,7 +153,9 @@ class AnalyticsService:
 
                 s = dict(stats._mapping) if stats else {}
                 return {
-                    "period_days": days,
+                    "period_days": period_days,
+                    "start_date": start_date,
+                    "end_date": end_date,
                     "scope": "global" if consolidated else "user",
                     "total_queries": int(s.get("total_queries") or 0),
                     "avg_confidence": round(float(s.get("avg_confidence") or 0), 3),

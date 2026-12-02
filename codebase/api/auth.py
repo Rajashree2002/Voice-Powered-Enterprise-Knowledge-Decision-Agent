@@ -140,7 +140,7 @@ class AuthService:
             row = conn.execute(
                 text(
                     "SELECT user_id, email, username, department, role, "
-                    "password_hash, access_roles, is_active, auth_version "
+                    "password_hash, access_roles, is_active, auth_version, must_change_password "
                     "FROM users WHERE email = :email"
                 ),
                 {"email": email},
@@ -441,15 +441,18 @@ class AuthService:
 
     def update_user_roles(
         self, user_id: str, role: str, access_roles: List[str],
+        *, department: Optional[str] = None,
     ) -> dict:
         with self.engine.begin() as conn:
             row = conn.execute(
                 text(
-                    "UPDATE users SET role = :role, access_roles = :access_roles, auth_version=auth_version+1 "
+                    "UPDATE users SET role = :role, access_roles = :access_roles, auth_version=auth_version+1, "
+                    "department = CASE WHEN CAST(:department AS TEXT) IS NULL THEN department "
+                    "ELSE NULLIF(BTRIM(:department), '') END "
                     "WHERE user_id = :uid "
-                    "RETURNING user_id, email, username, role, access_roles, is_active"
+                    "RETURNING user_id, email, username, department, role, access_roles, is_active"
                 ),
-                {"role": role, "access_roles": access_roles, "uid": user_id},
+                {"role": role, "access_roles": access_roles, "uid": user_id, "department": department},
             ).fetchone()
             if row is None:
                 raise HTTPException(status_code=404, detail="User not found")

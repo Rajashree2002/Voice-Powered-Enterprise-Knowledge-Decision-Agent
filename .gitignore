@@ -18,6 +18,8 @@ postgres-local/
 # Application uploads and temporary files
 codebase/data/uploads/*
 !codebase/data/uploads/.gitkeep
+codebase/data/models/
+codebase/data/voice_sessions/
 
 # Node.js / React
 codebase/ui-react/node_modules/

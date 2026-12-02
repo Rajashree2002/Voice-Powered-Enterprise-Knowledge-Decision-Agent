@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     qdrant_port: int = 6333
     qdrant_collection: str = "enterprise_knowledge"
     manufacturing_collection: str = "manufacturing_knowledge"
+    manufacturing_seed_bundled: bool = True
 
     # Redis
     redis_host: str = "localhost"
@@ -34,9 +35,10 @@ class Settings(BaseSettings):
     # LLM
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "phi3:mini"
+    voice_ollama_model: str | None = None
     openrouter_api_key: SecretStr = SecretStr("")
     gemini_api_key: SecretStr = SecretStr("")
-    gemini_live_model: str = "gemini-3.8-live"
+    gemini_live_model: str = "gemini-3.1-flash-live-preview"
     gemini_text_model: str = "gemini-3.1-flash-lite"
     openrouter_api_keys: SecretStr = SecretStr("")  # comma-separated failover keys; overrides the legacy key
     # P6: Level-2 LLM intent classifier model. qwen2.5:3b preferred (better
@@ -57,6 +59,8 @@ class Settings(BaseSettings):
     # an "Open file" / download of the real source document — previously the
     # temp upload was deleted once chunking finished.
     uploaded_files_dir: str = "data/uploads"
+    voice_sessions_dir: str = "data/voice_sessions"
+    whisper_model_dir: str = "data/models/whisper-base"
 
     # Embeddings
     embedding_model: str = "BAAI/bge-small-en-v1.5"

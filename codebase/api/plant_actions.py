@@ -62,8 +62,10 @@ def submit_order(draft_token: str, user: CurrentUser) -> dict:
     order_id = str(UUID(draft["order_id"]))
     with plant_engine().begin() as connection:
         inserted = connection.execute(text("""
-            INSERT INTO work_orders (order_id, user_id, machine, fault, priority, kind)
-            VALUES (:order_id, :user_id, :machine, :fault, :priority, :kind)
+            INSERT INTO work_orders (order_id, user_id, machine, fault, priority, kind, department)
+            SELECT :order_id, user_id, :machine, :fault, :priority, :kind,
+                   COALESCE(NULLIF(BTRIM(department), ''), 'Maintenance')
+            FROM users WHERE user_id = :user_id
             ON CONFLICT (order_id) DO NOTHING
             RETURNING order_id
         """), {"order_id": order_id, "user_id": user.user_id, **order.model_dump()}).scalar()
@@ -88,8 +90,9 @@ def list_spares(q: str = Query(min_length=1, max_length=120), user: CurrentUser 
         raise HTTPException(422, "Enter a spare part number or description.")
     with plant_engine().connect() as connection:
         rows = connection.execute(text("""
-            SELECT part_number, description, quantity FROM spares
+            SELECT part_number, description, quantity, source_metadata FROM spares
             WHERE POSITION(LOWER(:query) IN LOWER(part_number || ' ' || description)) > 0
             ORDER BY part_number LIMIT 10
         """), {"query": q.strip()}).mappings()
-        return [dict(row) for row in rows]
+        return [{**row["source_metadata"], "part_number": row["part_number"],
+                 "description": row["description"], "quantity": row["quantity"]} for row in rows]

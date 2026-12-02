@@ -42,6 +42,8 @@ def build_manufacturing_store():
     if settings.manufacturing_collection == settings.qdrant_collection:
         raise ValueError("The manufacturing collection must differ from the workspace collection.")
     store = VectorStore(collection_name=settings.manufacturing_collection)
+    if not settings.manufacturing_seed_bundled:
+        return store
     chunks = list(knowledge_chunks())
     indexed = store.client.retrieve(collection_name=store.COLLECTION,
                                     ids=[chunk.chunk_id for chunk in chunks], with_payload=True)

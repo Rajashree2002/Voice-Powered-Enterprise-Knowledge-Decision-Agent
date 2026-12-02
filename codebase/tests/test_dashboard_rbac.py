@@ -1,4 +1,5 @@
 import unittest
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -10,6 +11,30 @@ from api.analytics_service import AnalyticsService
 
 
 class DashboardAccessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_custom_dashboard_range_requires_two_ordered_dates(self):
+        from api import main
+        user = SimpleNamespace(user_id='current-user', role='employee', access_roles=['PLANT'], email='own@example.test')
+        service = MagicMock()
+        service.get_dashboard_metrics.return_value = {'scope': 'user', 'total_queries': 2}
+        with patch.dict(main.app.dependency_overrides, {main.get_current_user: lambda: user}), \
+             patch.object(main, 'analytics_service', service):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url='http://test') as client:
+                for params in [
+                    {'start_date': '2026-12-02'},
+                    {'end_date': '2026-12-02'},
+                    {'start_date': '2026-12-03', 'end_date': '2026-12-02'},
+                    {'start_date': '2026-02-30', 'end_date': '2026-12-02'},
+                ]:
+                    self.assertEqual((await client.get('/analytics/dashboard', params=params)).status_code, 422)
+                response = await client.get('/analytics/dashboard', params={
+                    'start_date': '2026-12-02', 'end_date': '2026-12-02',
+                })
+                self.assertEqual(response.status_code, 200)
+        service.get_dashboard_metrics.assert_called_once_with(
+            7, user_id='current-user', user_roles=['EMPLOYEE', 'PLANT'], user_email='own@example.test',
+            start_date=date(2026, 12, 2), end_date=date(2026, 12, 2),
+        )
+
     async def test_dashboard_uses_authenticated_identity_even_if_another_user_is_requested(self):
         from api import main
         user = SimpleNamespace(user_id='current-user', role='admin', access_roles=['IT_ADMIN'], email='own@example.test')

@@ -7,7 +7,7 @@ function authHeaders() {
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
-async function request(path, options = {}) {
+async function request(path, options = {}, readResponse = response => response.json()) {
   const headers = { 'Content-Type': 'application/json', ...authHeaders(), ...options.headers }
   const sentToken = headers.Authorization?.startsWith('Bearer ') ? headers.Authorization.slice(7) : null
   const res = await fetch(`${BASE}${path}`, {
@@ -30,7 +30,7 @@ async function request(path, options = {}) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
     throw new Error(err.detail || `HTTP ${res.status}`)
   }
-  return res.json()
+  return readResponse(res)
 }
 
 export const api = {
@@ -43,6 +43,24 @@ export const api = {
 
   // ── Chat ────────────────────────────────────────────────────────────────────
   chat: (body) => request('/chat', { method: 'POST', body: JSON.stringify(body) }),
+  voiceRecordings: () => request('/voice/recordings'),
+  voiceRecordingFile: (id, kind) => request(`/voice/recordings/${id}/${kind}`, {}, response => response.blob()),
+  voiceReference: (docId, page, signal) =>
+    request(`/voice/references/${docId}/${page}`, { signal }, response => response.blob()),
+  maintenanceTasks: (status, page, assignee) =>
+    request(`/maintenance/tasks?${new URLSearchParams({ status, page, ...(assignee ? { assignee } : {}) })}`),
+  maintenanceAssignees: () => request('/maintenance/assignees'),
+  saveMaintenanceTask: (task, id) => request(`/maintenance/tasks${id ? `/${id}` : ''}`, {
+    method: id ? 'PUT' : 'POST', body: JSON.stringify(task),
+  }),
+  updateMaintenanceTask: (id, action, completionNote) => request(`/maintenance/tasks/${id}`, {
+    method: 'PATCH', body: JSON.stringify({ action, completion_note: completionNote }),
+  }),
+  maintenanceTaskHistory: id => request(`/maintenance/tasks/${id}/updates`),
+  reviewMaintenanceTask: (id, requestId, decision, note) => request(`/maintenance/tasks/${id}/updates/${requestId}`, {
+    method: 'PATCH', body: JSON.stringify({ decision, note }),
+  }),
+  maintenanceWorkOrders: page => request(`/maintenance/work-orders?page=${page}`),
   getModels: () => request('/models'),
   agentChat: (body) => request('/agent/chat', { method: 'POST', body: JSON.stringify(body) }),
   plantKnowledgeDrafts: () => request('/plant/knowledge-drafts'),
@@ -116,7 +134,10 @@ export const api = {
   getFeedbackSummary: (days = 7) => request(`/feedback/summary?days=${days}`),
 
   // ── Analytics ─────────────────────────────────────────────────────────────────
-  dashboardMetrics: (days = 7) => request(`/analytics/dashboard?days=${days}`),
+  dashboardMetrics: (days = 7, dateRange) => {
+    const params = new URLSearchParams(dateRange || { days })
+    return request(`/analytics/dashboard?${params}`)
+  },
   evaluationMetrics: (days = 7) => request(`/analytics/evaluation?days=${days}`),
 
   // ── Knowledge Gaps ───────────────────────────────────────────────────────────

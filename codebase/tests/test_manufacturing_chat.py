@@ -69,8 +69,8 @@ class ChatModeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer, "Details [Source 1].")
         self.assertEqual([citation["score"] for citation in citations], [.8])
 
-    def test_voice_only_advertises_retrieval_tools_when_enabled(self):
-        def names(mode):
-            return {tool["name"] for tool in live_setup(mode)["setup"]["tools"][0]["functionDeclarations"]}
-        self.assertNotIn("search_knowledge", names("general"))
-        self.assertIn("search_knowledge", names("manufacturing"))
+    def test_voice_always_advertises_manufacturing_retrieval(self):
+        setup = live_setup()["setup"]
+        names = {tool["name"] for tool in setup["tools"][0]["functionDeclarations"]}
+        self.assertIn("search_knowledge", names)
+        self.assertIn("before any informational answer", setup["systemInstruction"]["parts"][0]["text"])

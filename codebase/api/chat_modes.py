@@ -34,6 +34,7 @@ BRIDGE = (
     "Return only the search query with no comments or markdown."
 )
 SOURCE_MARKER = re.compile(r"\[Source\s+(\d+)\]", re.IGNORECASE)
+VOICE_REPLY = " This is a spoken conversation. Reply in at most three short sentences. Avoid tables and headings."
 
 
 def question_payload(req):
@@ -42,8 +43,11 @@ def question_payload(req):
 
 
 async def general_answer(llm, req):
-    answer = await llm.complete_prompt(req.provider, req.model, GENERAL,
-                                       json.dumps(question_payload(req), ensure_ascii=False))
+    voice = getattr(req, "voice_reply", False)
+    instructions = GENERAL + VOICE_REPLY if voice else GENERAL
+    answer = await llm.complete_prompt(req.provider, req.model, instructions,
+                                       json.dumps(question_payload(req), ensure_ascii=False),
+                                       max_tokens=160 if voice else None)
     return strip_citations(answer)
 
 
@@ -62,6 +66,7 @@ def cited_answer(answer, matches):
     for index in indices:
         score, payload = matches[index - 1]
         citations.append({
+            "doc_id": payload.get("doc_id"),
             "source": payload["source_file"], "section": payload["section_title"],
             "page": payload["page_number"], "repository": payload["repository"],
             "doc_type": payload["doc_type"], "ticket_id": payload.get("ticket_id"),
@@ -73,7 +78,9 @@ def cited_answer(answer, matches):
 
 async def manufacturing_answer(llm, req, store, reranker, *, include_plant):
     prompt = question_payload(req)
-    search = await llm.complete_prompt(req.provider, req.model, BRIDGE, json.dumps(prompt, ensure_ascii=False))
+    voice = getattr(req, "voice_reply", False)
+    search = await llm.complete_prompt(req.provider, req.model, BRIDGE, json.dumps(prompt, ensure_ascii=False),
+                                       max_tokens=80 if voice else None)
     search = preserve_identifiers(search[:500], req.query)
     matches = await run_in_threadpool(
         lambda: find_manufacturing_sources(store, reranker(), search, include_plant=include_plant)
@@ -82,7 +89,9 @@ async def manufacturing_answer(llm, req, store, reranker, *, include_plant):
         return None, [], search
     prompt["passages"] = [{"source": index, "text": match[1]["content"]}
                           for index, match in enumerate(matches, start=1)]
-    answer = await llm.complete_prompt(req.provider, req.model, GROUNDED, json.dumps(prompt, ensure_ascii=False))
+    instructions = GROUNDED + VOICE_REPLY if voice else GROUNDED
+    answer = await llm.complete_prompt(req.provider, req.model, instructions, json.dumps(prompt, ensure_ascii=False),
+                                       max_tokens=160 if voice else None)
     answer, citations = cited_answer(answer, matches)
     if citations and not apply_citation_policy({"answer": answer, "citations": citations})["citations"]:
         return None, [], search

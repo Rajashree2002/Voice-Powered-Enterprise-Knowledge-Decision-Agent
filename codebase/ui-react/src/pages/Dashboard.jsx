@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FileText, Database, Ticket, FolderOpen, TrendingUp, Clock, ShieldCheck, BarChart3 } from 'lucide-react'
+import { FileText, Database, Ticket, FolderOpen, TrendingUp, Clock, ShieldCheck, BarChart3, CalendarDays, Mic } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 import { api } from '../services/api'
 import { useAuth } from '../context/AuthContext'
@@ -42,13 +42,21 @@ function getGreeting() {
   return 'Good evening'
 }
 
+function formatDate(date, options) {
+  return new Date(date).toLocaleDateString(undefined, { ...options, timeZone: 'UTC' })
+}
+
 export default function Dashboard() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const [metrics, setMetrics] = useState(null)
   const [repos, setRepos] = useState([])
   const [loading, setLoading] = useState(true)
-  const [days, setDays] = useState(7)
+  const [loadError, setLoadError] = useState(false)
+  const [period, setPeriod] = useState({ days: 7 })
+  const [showDatePicker, setShowDatePicker] = useState(false)
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
 
   const ADMIN_ROLES = ['ADMIN', 'IT_ADMIN', 'EXECUTIVE']
   const userRoles = new Set([
@@ -56,36 +64,50 @@ export default function Dashboard() {
     ...(user?.access_roles || []).map(r => r.toUpperCase()),
   ])
   const isAdmin = ADMIN_ROLES.some(r => userRoles.has(r))
-  const consolidated = metrics?.scope === 'global'
+  const consolidated = metrics ? metrics.scope === 'global' : userRoles.has('ADMIN')
+  const customRange = period.dateRange
+  const dateOptions = { year: 'numeric', month: 'short', day: 'numeric' }
+  const periodLabel = customRange
+    ? `${formatDate(customRange.start_date, dateOptions)} – ${formatDate(customRange.end_date, dateOptions)}`
+    : `Last ${period.days} days`
 
   useEffect(() => {
     let active = true
     setLoading(true)
+    setLoadError(false)
     setMetrics(null)
     setRepos([])
-    Promise.all([api.dashboardMetrics(days), api.getRepositories()])
+    Promise.all([api.dashboardMetrics(period.days, period.dateRange), api.getRepositories()])
       .then(([m, r]) => {
         if (!active) return
         setMetrics(m)
         setRepos(r.repositories || [])
       })
-      .catch(console.error)
+      .catch(() => { if (active) setLoadError(true) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [days, user?.user_id])
+  }, [period, user?.user_id])
 
-  if (loading) return (
-    <div className="flex items-center justify-center h-full">
-      <div className="text-slate-500 text-sm">Loading…</div>
-    </div>
-  )
+  function toggleDatePicker() {
+    if (!showDatePicker) {
+      setStartDate(customRange?.start_date || '')
+      setEndDate(customRange?.end_date || '')
+    }
+    setShowDatePicker(!showDatePicker)
+  }
+
+  function applyDateRange(event) {
+    event.preventDefault()
+    setPeriod({ dateRange: { start_date: startDate, end_date: endDate } })
+    setShowDatePicker(false)
+  }
 
   const intentData = metrics?.intent_distribution?.map(d => ({
     name: d.intent, value: d.count,
   })) || []
 
   const dailyData = metrics?.daily_queries?.map(d => ({
-    day: new Date(d.day).toLocaleDateString('en', { month: 'short', day: 'numeric' }),
+    day: formatDate(d.day, { month: 'short', day: 'numeric' }),
     queries: d.queries,
     confidence: +(d.avg_conf * 100).toFixed(1),
   })) || []
@@ -102,11 +124,16 @@ export default function Dashboard() {
           <p className="text-blue-200 text-sm max-w-lg leading-relaxed">
             {consolidated ? 'Organization-wide activity and knowledge overview.' : 'Your activity and the knowledge you can access. Search policies, procedures, and documentation.'}
           </p>
-          <div className="mt-5 flex items-center gap-3">
+          <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
               onClick={() => navigate('/chat')}
               className="px-5 py-2.5 bg-white text-indigo-700 font-semibold text-sm rounded-xl hover:bg-blue-50 transition-colors shadow-sm">
               Start Chatting
+            </button>
+            <button
+              onClick={() => navigate('/voice', { state: { startVoice: true } })}
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-white/15 text-white font-medium text-sm rounded-xl hover:bg-white/25 transition-colors border border-white/20">
+              <Mic size={16} /> Start Voice
             </button>
             {!isAdmin && (
               <button
@@ -120,18 +147,42 @@ export default function Dashboard() {
       </div>
 
       {/* Period selector */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm font-medium text-slate-400">{consolidated ? 'Organization Overview' : 'My Overview'}</div>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           {[7, 14, 30].map(d => (
-            <button key={d} onClick={() => setDays(d)}
-              className={`px-3 py-1.5 text-xs rounded-lg font-medium transition-colors ${days === d ? 'bg-brand-600 text-white' : 'text-slate-400 hover:text-slate-100 bg-slate-800'}`}>
+            <button key={d} aria-pressed={period.days === d} onClick={() => { setPeriod({ days: d }); setShowDatePicker(false) }}
+              className={`px-3 py-1.5 text-xs rounded-lg font-medium transition-colors ${period.days === d ? 'bg-brand-600 text-white' : 'text-slate-400 hover:text-slate-100 bg-slate-800'}`}>
               {d}d
             </button>
           ))}
+          <button onClick={toggleDatePicker} aria-expanded={showDatePicker}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg font-medium transition-colors ${customRange || showDatePicker ? 'bg-brand-600 text-white' : 'text-slate-400 hover:text-slate-100 bg-slate-800'}`}>
+            <CalendarDays size={14} />
+            Custom range
+          </button>
         </div>
       </div>
+      {showDatePicker && (
+        <form onSubmit={applyDateRange} className="flex flex-wrap items-end justify-end gap-3">
+          <label className="text-xs text-slate-300">
+            Start date
+            <input type="date" required value={startDate} max={endDate || undefined} onChange={e => setStartDate(e.target.value)}
+              className="mt-1 block rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-100 [color-scheme:dark]" />
+          </label>
+          <label className="text-xs text-slate-300">
+            End date
+            <input type="date" required value={endDate} min={startDate || undefined} onChange={e => setEndDate(e.target.value)}
+              className="mt-1 block rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-100 [color-scheme:dark]" />
+          </label>
+          <button type="button" onClick={toggleDatePicker} className="px-3 py-2 text-sm text-slate-300">Cancel</button>
+          <button type="submit" className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white">Apply</button>
+        </form>
+      )}
+      {loading && <div role="status" className="text-sm text-slate-400">Loading dashboard…</div>}
+      {loadError && <div role="alert" className="text-sm text-red-400">Couldn’t load dashboard metrics. Select a range to try again.</div>}
 
+      {metrics && <>
       {/* KPI row 1 */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard icon={FileText} label={consolidated ? 'Total Documents' : 'Accessible Documents'} value={metrics?.total_documents ?? '—'} color="brand" />
@@ -142,7 +193,7 @@ export default function Dashboard() {
 
       {/* Scope is selected by the server from the authenticated account. */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard icon={TrendingUp} label={consolidated ? 'Total Queries' : 'My Queries'} value={metrics?.total_queries ?? 0} sub={`Last ${days} days`} />
+        <StatCard icon={TrendingUp} label={consolidated ? 'Total Queries' : 'My Queries'} value={metrics?.total_queries ?? 0} sub={periodLabel} />
         <StatCard icon={BarChart3} label={consolidated ? 'Avg Confidence' : 'My Avg Confidence'}
           value={`${((metrics?.avg_confidence ?? 0) * 100).toFixed(0)}%`}
           sub={metrics?.avg_confidence >= 0.65 ? '🟢 Good' : '🟡 Review'} />
@@ -155,7 +206,7 @@ export default function Dashboard() {
       {/* Charts row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="card p-5">
-          <div className="text-sm font-medium text-slate-300 mb-4">{consolidated ? 'Total' : 'My'} Query Volume (last {days} days)</div>
+          <div className="text-sm font-medium text-slate-300 mb-4">{consolidated ? 'Total' : 'My'} Query Volume ({periodLabel})</div>
           {dailyData.length > 0 ? (
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={dailyData}>
@@ -255,7 +306,9 @@ export default function Dashboard() {
                     <td className="px-4 py-3"><ConfidenceBadge score={q.confidence || 0} /></td>
                     <td className="px-4 py-3 text-slate-500">{q.latency_ms}ms</td>
                     <td className="px-4 py-3 text-slate-600 text-xs">
-                      {new Date(q.timestamp).toLocaleTimeString()}
+                      {new Date(q.timestamp).toLocaleString(undefined, {
+                        month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+                      })}
                     </td>
                   </tr>
                 ))}
@@ -264,6 +317,7 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+      </>}
     </div>
   )
 }

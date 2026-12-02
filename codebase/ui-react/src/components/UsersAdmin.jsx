@@ -2,11 +2,11 @@ import { useState, useEffect } from 'react'
 import { api } from '../services/api'
 import { Users, Edit2, Key, Plus, Check, X, AlertCircle, Eye, EyeOff } from 'lucide-react'
 
-const ALL_ROLES = ['EMPLOYEE', 'MANAGER', 'HR', 'FINANCE', 'IT_ADMIN', 'EXECUTIVE', 'PLANT']
+const ALL_ROLES = ['EMPLOYEE', 'MANAGER', 'HR', 'FINANCE', 'IT_ADMIN', 'EXECUTIVE', 'PLANT', 'PLANT_MAINTENANCE_PLANNER']
 const PRIMARY_ROLES = ['employee', 'manager', 'admin']
 const DEPARTMENTS = [
   'Engineering', 'Human Resources', 'Finance', 'Information Technology',
-  'Operations', 'Sales', 'Marketing', 'Legal', 'Product', 'Executive', 'Other',
+  'Operations', 'Maintenance', 'Sales', 'Marketing', 'Legal', 'Product', 'Executive', 'Other',
 ]
 
 // Password must be ≥8 chars, contain uppercase, lowercase, digit, special char
@@ -61,6 +61,7 @@ export default function UsersAdmin() {
   const [loading, setLoading] = useState(true)
   const [editingId, setEditingId] = useState(null)
   const [editRole, setEditRole] = useState('')
+  const [editDepartment, setEditDepartment] = useState('')
   const [editAccessRoles, setEditAccessRoles] = useState([])
   const [resetUserId, setResetUserId] = useState(null)
   const [newPassword, setNewPassword] = useState('')
@@ -88,13 +89,14 @@ export default function UsersAdmin() {
   function startEdit(u) {
     setEditingId(u.user_id)
     setEditRole(u.role)
+    setEditDepartment(u.department || '')
     setEditAccessRoles(u.access_roles || [])
   }
 
   async function saveRoles(userId) {
     try {
-      await api.updateUserRoles(userId, { role: editRole, access_roles: editAccessRoles })
-      flash('Roles updated successfully')
+      await api.updateUserRoles(userId, { role: editRole, access_roles: editAccessRoles, department: editDepartment })
+      flash('User role and department updated.')
       setEditingId(null)
       fetchUsers()
     } catch (e) { flash(e.message, true) }
@@ -215,7 +217,10 @@ export default function UsersAdmin() {
                 <td className="px-4 py-3">
                   <div className="font-medium text-slate-200">{u.username}</div>
                   <div className="text-xs text-slate-500">{u.email}</div>
-                  {u.department && <div className="text-xs text-slate-600">{u.department}</div>}
+                  {editingId === u.user_id
+                    ? <input className="input mt-1" aria-label="Department" placeholder="Department"
+                        maxLength={100} value={editDepartment} onChange={e => setEditDepartment(e.target.value)} />
+                    : u.department && <div className="text-xs text-slate-600">{u.department}</div>}
                 </td>
                 <td className="px-4 py-3">
                   {editingId === u.user_id ? (

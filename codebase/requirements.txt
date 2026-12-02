@@ -14,6 +14,7 @@ torch>=2.3.0
 
 # ── LLM (Ollama handles model serving — no torch VRAM needed) ───────────────
 ollama==0.2.1                         # Python client for local Ollama server
+faster-whisper==1.2.1                 # Recover transcription when Gemini Live misses a turn
 
 # ── Vector Store ─────────────────────────────────────────────────────────────
 qdrant-client==1.9.1

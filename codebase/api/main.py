@@ -23,7 +23,7 @@ import tempfile
 import uuid
 import zipfile
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional, Literal
 
@@ -198,11 +198,15 @@ app.include_router(bundles_help_admin_router, tags=["bundles", "help-center", "a
 from api.chat_context_service import router as chat_context_router
 app.include_router(chat_context_router, tags=["chat"])
 from api.plant_actions import router as plant_router
+from api.maintenance import router as maintenance_router
 from api.plant_knowledge import router as plant_knowledge_router
 from api.voice import router as voice_router
+from api.voice_media import router as voice_media_router
 app.include_router(plant_router)
+app.include_router(maintenance_router)
 app.include_router(plant_knowledge_router)
 app.include_router(voice_router)
+app.include_router(voice_media_router)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -227,6 +231,7 @@ class ChangePasswordRequest(BaseModel):
     new_password: str
 
 class UpdateRolesRequest(BaseModel):
+    department: Optional[str] = Field(default=None, max_length=100)
     role: str
     access_roles: List[str]
 
@@ -286,8 +291,9 @@ async def list_users():
 
 @app.patch("/auth/users/{user_id}/roles", dependencies=[Depends(require_roles("IT_ADMIN", "admin", "EXECUTIVE"))])
 async def update_user_roles(user_id: str, req: UpdateRolesRequest):
-    """Admin: update a user's primary role and access_roles."""
-    return get_auth_service().update_user_roles(user_id, req.role, req.access_roles)
+    """Admin: update a user's roles and department."""
+    department = (req.department or "") if "department" in req.model_fields_set else None
+    return get_auth_service().update_user_roles(user_id, req.role, req.access_roles, department=department)
 
 
 @app.post("/auth/users/{user_id}/reset-password", dependencies=[Depends(require_roles("IT_ADMIN", "admin", "EXECUTIVE"))])
@@ -450,6 +456,7 @@ class ChatRequest(BaseModel):
     knowledge_mode: Literal["general", "manufacturing", "workspace"] = "general"
     provider: Literal["ollama", "openrouter", "gemini"] = "ollama"
     model: Optional[str] = Field(default=None, max_length=200)
+    voice_reply: bool = False
     session_id: Optional[str] = None
     chat_history: Optional[List[dict]] = None
     department_filter: Optional[str] = None
@@ -587,6 +594,8 @@ async def chat(req: ChatRequest, current_user: CurrentUser = Depends(get_current
     from api.guardrails import check_input, check_output, safe_history, safe_metadata, GuardrailViolation
     import time
     started = time.monotonic()
+    if req.voice_reply and req.provider == "ollama" and not req.model and settings.voice_ollama_model:
+        req = req.model_copy(update={"model": settings.voice_ollama_model})
     if "knowledge_mode" not in req.model_fields_set and (req.repository_filter or req.department_filter or req.document_ids):
         req = req.model_copy(update={"knowledge_mode": "workspace"})
     req = req.model_copy(update={'session_id': req.session_id or str(uuid.uuid4()),
@@ -2122,14 +2131,24 @@ async def ticket_categories(current_user: CurrentUser = Depends(get_current_user
 
 # ── v2: Analytics endpoints ────────────────────────────────────────────────────
 @app.get("/analytics/dashboard")
-async def analytics_dashboard(days: int = Query(default=7, ge=1, le=365), current_user: CurrentUser = Depends(get_current_user)):
+async def analytics_dashboard(
+    days: int = Query(default=7, ge=1, le=365),
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    current_user: CurrentUser = Depends(get_current_user),
+):
     """ADMIN sees consolidated metrics; other accounts see personal metrics."""
     roles = signed_in_roles(current_user)
+    period = {}
+    if start_date is not None or end_date is not None:
+        if start_date is None or end_date is None or start_date > end_date:
+            raise HTTPException(422, "Choose a start date on or before the end date.")
+        period = {"start_date": start_date, "end_date": end_date}
     if not analytics_service:
         raise HTTPException(503, "Analytics service unavailable")
     try:
         return analytics_service.get_dashboard_metrics(days, user_id=current_user.user_id,
-            user_roles=roles, user_email=current_user.email)
+            user_roles=roles, user_email=current_user.email, **period)
     except RuntimeError:
         raise HTTPException(503, 'Dashboard metrics are temporarily unavailable')
 
