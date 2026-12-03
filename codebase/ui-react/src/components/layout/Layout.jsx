@@ -1,8 +1,9 @@
 import React from 'react'
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, FolderOpen, FileText, Ticket, MessageSquare, Settings, Brain, LogOut, KeyRound, ShieldCheck, Mic, Wrench } from 'lucide-react'
+import { Bell, LayoutDashboard, FolderOpen, FileText, Ticket, MessageSquare, Settings, LogOut, KeyRound, ShieldCheck, Mic, Wrench } from 'lucide-react'
 import clsx from 'clsx'
 import { useAuth } from '../../context/AuthContext'
+import { api } from '../../services/api'
 import logo from './logo.png'
 
 
@@ -22,6 +23,19 @@ const ADMIN_ROLES = ['ADMIN', 'IT_ADMIN', 'EXECUTIVE']
 export default function Layout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+  const [unread, setUnread] = React.useState(0)
+  const refreshNotifications = React.useCallback(async () => {
+    try { setUnread((await api.unreadNotifications()).unread) } catch { /* Retry on the next refresh. */ }
+  }, [])
+  React.useEffect(() => {
+    refreshNotifications()
+    const timer = window.setInterval(refreshNotifications, 30_000)
+    window.addEventListener('focus', refreshNotifications)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshNotifications)
+    }
+  }, [refreshNotifications])
   const [showPwdReminder, setShowPwdReminder] = React.useState(
     () => sessionStorage.getItem('show_pwd_reminder') === '1'
   )
@@ -62,6 +76,13 @@ export default function Layout() {
         <div className="flex items-center justify-between px-5 h-16">
           {/* Logo */}
           <div className="flex items-center gap-3 flex-shrink-0">
+            <NavLink to="/notifications" title="Notifications" aria-label={`Notifications, ${unread} unread`}
+              className={({ isActive }) => clsx('topnav-item relative', isActive && 'active')}>
+              <Bell size={17} />
+              {unread > 0 && <span aria-hidden="true" className="rounded-full bg-brand-600 px-1.5 text-xs text-white">
+                {unread > 99 ? '99+' : unread}
+              </span>}
+            </NavLink>
             <div className="w-8 h-8 rounded-lg  flex items-center justify-center">
               {/* <Brain size={16} className="text-white" /> */}
                 <img src={logo} alt="AI Assistant"/>
@@ -135,7 +156,7 @@ export default function Layout() {
             </button>
           </div>
         )}
-        <Outlet />
+        <Outlet context={{ refreshNotifications }} />
       </main>
     </div>
   )

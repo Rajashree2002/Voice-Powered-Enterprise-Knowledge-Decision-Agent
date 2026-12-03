@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Search,
   Ticket,
@@ -108,13 +108,19 @@ export default function Tickets() {
     <div className="p-6 animate-fade-in">
 
       {/* HEADER */}
-      <div className="mb-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
         <h1 className="text-xl font-semibold text-slate-100">
           Ticket Intelligence
         </h1>
         <p className="text-sm text-slate-500">
           Search support tickets and resolutions
         </p>
+        </div>
+        <div className="flex gap-2">
+          <Link to="/tickets/mine" className="btn-ghost">My tickets</Link>
+          <Link to="/tickets/new" className="btn-primary">Raise ticket</Link>
+        </div>
       </div>
 
       {/* Category stats */}

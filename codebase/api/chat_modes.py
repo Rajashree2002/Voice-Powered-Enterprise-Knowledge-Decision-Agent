@@ -10,7 +10,7 @@ from api.voice import preserve_identifiers
 from retrieval.manufacturing import find_manufacturing_sources
 
 LANGUAGE = (
-    "Reply in the language and script of the user's latest question, matching any code-switching "
+    "Detect the language again on every turn. Reply in the language and script of the user's latest question, matching any code-switching "
     "such as Hindi-English or Tamil-English. An explicit request for a particular answer language "
     "takes precedence. Keep identifiers and product names unchanged. "
 )

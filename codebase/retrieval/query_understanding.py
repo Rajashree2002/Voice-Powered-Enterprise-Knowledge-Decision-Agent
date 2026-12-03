@@ -6,7 +6,7 @@ Pipeline:
   Step 2  PII Scrubber        — emails, phones → <REDACTED>
   Step 3  Intent Detection    — rule-based primary + keyword scoring
                                 SEARCH | SUMMARIZE | TICKET_LOOKUP | ESCALATE | SMALLTALK
-                                Level-2 LLM fallback (Ollama) when low-confidence
+                                Level-2 LLM fallback (Gemini) when low-confidence
   Step 4  Filter Extraction  — ONLY hard structural filters:
                                 • TICKET_LOOKUP  → doc_type = "Ticket"
                                 • has_date_filter flag (informational only)
@@ -43,7 +43,6 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-import httpx
 
 from configs.settings import get_settings
 
@@ -362,7 +361,7 @@ class QueryUnderstanding:
         return ctx
 
     # ══════════════════════════════════════════════════════════════════════
-    # Level-2 LLM Intent Classifier (Ollama) — called by api/main.py
+    # Level-2 LLM Intent Classifier (Gemini) — called by api/main.py
     # when intent_result.low_confidence is True
     # ══════════════════════════════════════════════════════════════════════
     async def classify_intent_llm(self, ctx: QueryContext) -> QueryContext:
@@ -373,18 +372,8 @@ class QueryUnderstanding:
         prompt = _INTENT_LLM_PROMPT.format(query=query)
 
         try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                resp = await client.post(
-                    f"{settings.ollama_base_url}/api/generate",
-                    json={
-                        "model": settings.intent_classifier_model,
-                        "prompt": prompt,
-                        "stream": False,
-                        "options": {"temperature": 0.0, "num_predict": 20},
-                    },
-                )
-                data = resp.json()
-                raw = data.get("response", "").strip().upper()
+            from api.model_service import model_service
+            raw = (await model_service.complete_gemini(None, "", prompt, max_tokens=32, timeout=8.0)).upper()
 
             label = None
             for candidate in _VALID_INTENTS:
@@ -395,7 +384,7 @@ class QueryUnderstanding:
             if label is None:
                 logger.debug("LLM intent classifier returned unrecognised label: %r", raw)
                 ctx.pipeline_trace[2]["llm_classifier"] = {
-                    "model": settings.intent_classifier_model,
+                    "model": settings.gemini_text_model,
                     "raw_response": raw[:80], "applied": False,
                     "reason": "unrecognised_label",
                 }
@@ -408,7 +397,7 @@ class QueryUnderstanding:
                 r"\b(tickets?|incidents?)\b", query, re.IGNORECASE
             ):
                 ctx.pipeline_trace[2]["llm_classifier"] = {
-                    "model": settings.intent_classifier_model,
+                    "model": settings.gemini_text_model,
                     "raw_response": raw[:80], "applied": False,
                     "reason": "missing_ticket_context",
                 }
@@ -418,7 +407,7 @@ class QueryUnderstanding:
             ctx.needs_clarification = False
 
             ctx.pipeline_trace[2]["llm_classifier"] = {
-                "model": settings.intent_classifier_model,
+                "model": settings.gemini_text_model,
                 "raw_response": raw[:80],
                 "applied": True,
                 "previous_intent": previous_intent,
@@ -429,13 +418,13 @@ class QueryUnderstanding:
 
             logger.info(
                 "[INTENT] Level-2 LLM: %s -> %s (model=%s)",
-                previous_intent, label, settings.intent_classifier_model,
+                previous_intent, label, settings.gemini_text_model,
             )
 
         except Exception as e:
             logger.debug("LLM intent classifier unavailable, keeping rule-based intent: %s", e)
             ctx.pipeline_trace[2]["llm_classifier"] = {
-                "model": settings.intent_classifier_model,
+                "model": settings.gemini_text_model,
                 "applied": False, "reason": f"error: {e}",
             }
 
@@ -469,7 +458,7 @@ class QueryUnderstanding:
         """
         Layer 1 (regex rules): high-confidence (0.92), low_confidence=False.
         Layer 2 (keyword scoring): scores [0.55, 0.70) flagged low_confidence=True
-          so api/main.py can escalate to the Ollama Level-2 classifier.
+          so api/main.py can escalate to the Gemini Level-2 classifier.
         Fallback: SEARCH catch-all, low_confidence=True.
         """
         lower = text.lower()

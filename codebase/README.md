@@ -17,12 +17,8 @@ Open **Voice Copilot** as an administrator or a user with the `PLANT` role. The 
 
 ## Temporary sharing from this laptop
 
-For OpenRouter credential failover, set `OPENROUTER_API_KEYS` in the ignored
-`configs/.env` to a comma-separated list of keys. This overrides the legacy
-`OPENROUTER_API_KEY`. Requests try each configured key at most once on HTTP,
-connection, timeout, or invalid-response errors and retain the working key for
-subsequent requests. Free-model validation and zero-price limits apply to every
-attempt. Restart the backend after changing credentials; never commit keys.
+Configure `GEMINI_API_KEY` in the ignored `configs/.env` file and restart the backend.
+Set `GEMINI_TEXT_MODEL` for the default chat model and `GEMINI_ALTERNATE_MODELS` for a comma-separated list of alternatives.
 
 Ticket access follows the signed-in account's department roles: HR sees HR tickets,
 Finance sees Finance, developers see Engineering and Projects, and IT sees IT,
@@ -106,7 +102,6 @@ required, and global retrieval evaluation is limited to administrative roles.
 | Item | Status |
 |---|---|
 | VS Code | ✅ Installed |
-| Ollama | ✅ Installed |
 | Python | ❌ Need to install |
 | Docker Desktop | ❌ Need to install |
 | Node.js | ❌ Need to install (for React UI) |
@@ -237,25 +232,9 @@ You should see:
 
 ---
 
-## Step 6 — Pull LLM Model (Ollama)
+## Step 6 ? Configure Gemini
 
-Open a **new terminal** (keep the first one for later):
-
-```bash
-# Start Ollama service  without enviroment vaiables set
-& "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" list
-& "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" pull phi3:mini
-& "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" pull qwen2.5:3b
-```
-
-Open **another new terminal** and pull the model:
-```bash
-# phi3:mini = 2.3GB, fast on CPU, good instruction following
-ollama pull phi3:mini
-ollama pull gemma3:4b
-```
-
-This takes 3–10 minutes depending on your internet speed.
+Set `GEMINI_API_KEY` in `configs/.env`. Chat defaults to Gemini 3.5 Flash-Lite.
 
 ---
 
@@ -272,7 +251,7 @@ Wait for:
 ✅ Qdrant: ...
 ✅ BM25 index: 0 docs
 ✅ PostgreSQL: all v3 services connected
-✅ Ollama: ready (phi3:mini)
+✅ Gemini text generation: configured (gemini-3.5-flash-lite)
 🎉 Enterprise Knowledge Copilot v3 ready!
 INFO:     Uvicorn running on http://0.0.0.0:8000
 ```
@@ -346,7 +325,7 @@ User Query
    ▼  Step 4  ENTITY EXTRACTION  departments, ticket IDs, tech terms, dates
    ▼  Step 5  REPOSITORY SELECT  keyword-weighted routing → HR/IT/Finance/etc
    ▼  Step 6  FILTER EXTRACTION  Qdrant payload filters (dept, doc_type)
-   ▼  Step 7  HyDE               Ollama generates hypothetical document passage
+   ▼  Step 7  HyDE               Gemini generates hypothetical document passage
                                   triggers when: query < 5 tokens OR first score < 0.55
    ▼  Step 8  QUERY EXPANSION    2-5 semantic variants from synonym dictionary
    ▼  Step 9  DECOMPOSITION      compound queries → 2-3 atomic sub-queries
@@ -388,7 +367,7 @@ ui-react/          React + Vite + Tailwind enterprise portal
 
 api/
   main.py          FastAPI — all endpoints
-  llm_service.py   Context builder + Ollama generation
+  llm_service.py   Context builder + Gemini generation
   repository_service.py   Repository routing + query expansion
   confidence_service.py   3-signal weighted confidence score
   ticket_intelligence.py  Known issue detection, resolution mining
@@ -427,7 +406,6 @@ All retrieval logic, ranking algorithms, and pipeline steps are identical to the
 **Memory usage at runtime:**
 - BGE-small model: ~300MB
 - CrossEncoder reranker: ~120MB
-- phi3:mini via Ollama: ~2.5GB
 - Qdrant + PostgreSQL + Redis: ~600MB
 - Total: ~3.5GB → fits in 8GB RAM
 
@@ -438,8 +416,9 @@ All retrieval logic, ranking algorithms, and pipeline steps are identical to the
 **"Cannot connect to backend"**  
 → Make sure `uvicorn api.main:app --port 8000` is running in a terminal with `.venv` activated
 
-**"Ollama not ready"**  
-→ Run `ollama serve` in a separate terminal, then `ollama pull phi3:mini`
+**"Gemini is not configured"**
+
+Set `GEMINI_API_KEY` in the backend environment and restart it.
 
 **Docker containers not starting**  
 → Make sure Docker Desktop is running (check system tray)
@@ -449,13 +428,10 @@ All retrieval logic, ranking algorithms, and pipeline steps are identical to the
 **"ModuleNotFoundError"**  
 → Make sure you activated the venv: `.venv\Scripts\activate` (Windows)
 
-**Slow responses (15-30s)**  
-→ Normal for phi3:mini on CPU. The retrieval pipeline is fast (<1s); the LLM generation takes 10-20s.
-→ Close Chrome tabs and other apps to free RAM
+**Slow responses**
 
-**BM25 index empty after restart**  
-→ BM25 is rebuilt from Redis on startup. If Redis is running, it auto-loads.
-→ If BM25 is empty, re-ingest your documents — takes ~1 min.
+Gemini generation and retrieval can take several seconds. Check the API quota if responses are rate limited.
+
 
 ---
 
@@ -486,8 +462,6 @@ Every time you restart your PC:
 ```bash
 # 1. Start Docker Desktop (system tray)
 
-# 2. Start Ollama (terminal 1)
-ollama serve
 
 # 3. Start backend (terminal 2, in project folder)
 .venv\Scripts\activate

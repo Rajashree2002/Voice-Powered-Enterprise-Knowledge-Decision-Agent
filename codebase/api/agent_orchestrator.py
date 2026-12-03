@@ -18,7 +18,7 @@ falls back to a deterministic Plan-Execute sequence:
   3. summarizer(combined results)
   4. final_answer
 
-This guarantees a usable response even without a local LLM running.
+This guarantees a usable response even when Gemini is unavailable.
 """
 from __future__ import annotations
 
@@ -28,13 +28,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-import httpx
 
-from configs.settings import get_settings
 from api.guardrails import SAFETY_INSTRUCTIONS
 
 logger = logging.getLogger(__name__)
-settings = get_settings()
 
 MAX_ITERATIONS = 4
 
@@ -145,7 +142,7 @@ class AgentOrchestrator:
         return path
 
     async def tool_summarizer(self, text: str, max_words: int = 150) -> str:
-        """Tool 3: Summarize text via the LLM (Ollama), with a truncation fallback."""
+        """Tool 3: Summarize text via the LLM (Gemini), with a truncation fallback."""
         if not text or not text.strip():
             return ""
 
@@ -154,20 +151,7 @@ class AgentOrchestrator:
             f"Preserve any [Source N] citation markers verbatim.\n\n{text}"
         )
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(
-                    f"{settings.ollama_base_url}/api/generate",
-                    json={
-                        "model": settings.ollama_model,
-                        "prompt": prompt,
-                        "stream": False,
-                        "options": {"temperature": 0.1, "num_predict": 400},
-                    },
-                )
-                data = resp.json()
-                summary = data.get("response", "").strip()
-                if summary:
-                    return summary
+            return await self.llm_service.complete_prompt("gemini", None, "", prompt, max_tokens=400)
         except Exception as e:
             logger.warning(f"Summarizer LLM call failed, falling back to truncation: {e}")
 
@@ -184,8 +168,8 @@ class AgentOrchestrator:
         rbac_roles: Optional[List[str]] = None,
         chat_history: Optional[List[Dict]] = None,
     ) -> AgentResult:
-        ollama_ok = await self.llm_service.check_ollama()
-        if not ollama_ok:
+        from api.model_service import model_service
+        if not model_service.configured:
             return await self._plan_execute_fallback(query, rbac_roles)
 
         steps: List[AgentStep] = []
@@ -237,24 +221,12 @@ class AgentOrchestrator:
             f"What is your next action?"
         )
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(
-                    f"{settings.ollama_base_url}/api/generate",
-                    json={
-                        "model": settings.ollama_model,
-                        "prompt": prompt,
-                        "system": _AGENT_SYSTEM_PROMPT,
-                        "stream": False,
-                        "options": {"temperature": 0.0, "num_predict": 300},
-                    },
-                )
-                data = resp.json()
-                text = data.get("response", "").strip()
-                match = re.search(r"\{.*\}", text, re.DOTALL)
-                if match:
-                    parsed = json.loads(match.group())
-                    if "action" in parsed and "action_input" in parsed:
-                        return parsed
+            text = await self.llm_service.complete_prompt("gemini", None, _AGENT_SYSTEM_PROMPT, prompt, max_tokens=300)
+            match = re.search(r"\{.*\}", text, re.DOTALL)
+            if match:
+                parsed = json.loads(match.group())
+                if "action" in parsed and "action_input" in parsed:
+                    return parsed
         except Exception as e:
             logger.warning(f"Agent decision step failed: {e}")
 

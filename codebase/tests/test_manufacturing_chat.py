@@ -7,7 +7,7 @@ from pydantic import SecretStr
 
 from api import main
 from api.auth import CurrentUser
-from api.chat_modes import cited_answer
+from api.chat_modes import cited_answer, manufacturing_answer
 from api.model_service import ModelService
 from api.voice import live_setup
 from retrieval.manufacturing import find_manufacturing_sources
@@ -17,9 +17,23 @@ USER = CurrentUser(user_id="employee", email="operator@example.test", username="
 
 
 class ChatModeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_manufacturing_search_bridge_and_grounded_answer_use_gemini(self):
+        llm = SimpleNamespace(complete_prompt=AsyncMock(
+            side_effect=["synthetic mill pressure", "The synthetic limit is 12 units. [Source 1]"]))
+        payload = {"source_file": "synthetic.pdf", "content": "The synthetic limit is 12 units.",
+                   "section_title": "Limit", "page_number": 1, "repository": "Plant",
+                   "doc_type": "Manual", "chunk_id": "synthetic"}
+        request = main.ChatRequest(query="What is the limit?", knowledge_mode="manufacturing")
+        with patch("api.chat_modes.find_manufacturing_sources", return_value=[(.9, payload)]) as search:
+            answer, citations, _ = await manufacturing_answer(llm, request, object(), lambda: None, include_plant=True)
+        self.assertEqual([call.args[0] for call in llm.complete_prompt.await_args_list], ["gemini", "gemini"])
+        self.assertEqual(citations[0]["source"], "synthetic.pdf")
+        self.assertIn("[Source 1]", answer)
+        self.assertTrue(search.call_args.kwargs["include_plant"])
+
     async def test_gemini_retries_a_temporary_service_error(self):
         service = ModelService()
-        service.settings = SimpleNamespace(gemini_api_key=SecretStr("test"), gemini_text_model="test-model")
+        service.settings = SimpleNamespace(gemini_api_key=SecretStr("test"), gemini_text_model="gemini-test")
         request = httpx.Request("POST", "https://generativelanguage.googleapis.com")
         model_client = AsyncMock()
         model_client.__aenter__.return_value = model_client

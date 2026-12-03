@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { api } from '../services/api'
 
 const VIEWS = { open: 'Open', pending: 'Pending approval', overdue: 'Overdue', completed: 'Completed', cancelled: 'Cancelled', all: 'All' }
@@ -194,8 +195,14 @@ function WorkOrders() {
 }
 
 export default function Maintenance() {
+  const [params] = useSearchParams()
+  return <MaintenanceBoard key={params.get('task') || 'all'} taskId={params.get('task')} />
+}
+
+function MaintenanceBoard({ taskId }) {
+  const { refreshNotifications } = useOutletContext()
   const [section, setSection] = useState('tasks')
-  const [status, setStatus] = useState('open')
+  const [status, setStatus] = useState(taskId ? 'all' : 'open')
   const [assignee, setAssignee] = useState('')
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
@@ -211,14 +218,14 @@ export default function Maintenance() {
   useEffect(() => {
     let active = true
     setLoading(true)
-    api.maintenanceTasks(status, page, assignee).then(result => {
+    api.maintenanceTasks(status, page, assignee, taskId).then(result => {
       if (!active) return
       if (page > 1 && !result.tasks.length) setPage(page - 1)
       else setSchedule(result)
     }).catch(problem => { if (active) setError(problem.message) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [status, page, assignee, revision])
+  }, [status, page, assignee, revision, taskId])
 
   useEffect(() => {
     if (!planner) return
@@ -236,6 +243,7 @@ export default function Maintenance() {
       const result = await operation()
       setNotice(typeof message === 'function' ? message(result) : message)
       setRevision(current => current + 1)
+      refreshNotifications()
       return true
     } catch (problem) {
       setError(problem.message)
@@ -253,7 +261,7 @@ export default function Maintenance() {
           : schedule?.scope === 'department' ? `${schedule.review_department} department maintenance.`
           : 'Your assigned shop-floor maintenance tasks.'}</p>
       </div>
-      {section === 'tasks' && planner && !form && <button className="btn-primary" onClick={() => setForm({
+      {section === 'tasks' && planner && !form && !taskId && <button className="btn-primary" onClick={() => setForm({
         kind: 'preventive', asset: '', title: '', details: '', due_date: schedule.today, assigned_to: '', repeat_days: '',
       })}><Plus size={16} /> Schedule maintenance</button>}
     </header>
@@ -277,16 +285,17 @@ export default function Maintenance() {
         }
       }} />}
 
+    {taskId && section === 'tasks' && <Link to="/maintenance" className="btn-ghost">View all maintenance tasks</Link>}
     {schedule && <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div aria-label="Filter maintenance tasks" className="flex flex-wrap gap-1.5">
+        {!taskId && <div aria-label="Filter maintenance tasks" className="flex flex-wrap gap-1.5">
           {Object.entries(VIEWS).map(([value, label]) => <button key={value} type="button" aria-pressed={status === value}
             onClick={() => { setStatus(value); setPage(1); setError('') }}
             className={`rounded-lg px-3 py-1.5 text-sm ${status === value ? 'bg-brand-600 text-white' : 'bg-slate-800 text-slate-300'}`}>
             {label}
           </button>)}
-        </div>
-        {planner && <label className="text-sm text-slate-300">Assignee
+        </div>}
+        {planner && !taskId && <label className="text-sm text-slate-300">Assignee
           <select className="input ml-2 w-auto" value={assignee} onChange={event => { setAssignee(event.target.value); setPage(1) }}>
             <option value="">All maintenance workers</option>
             {assignees.map(person => <option key={person.user_id} value={person.user_id}>{person.username}</option>)}

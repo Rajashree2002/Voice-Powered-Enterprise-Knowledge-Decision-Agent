@@ -15,21 +15,13 @@ image index or UI changes required.
 
 Graceful degradation (CPU-only, network-optional):
   - OCR (pytesseract) is optional. If unavailable, ocr_image() returns "".
-  - Captioning uses a vision-capable Ollama model (qwen2.5-vl). If Ollama or
-    the model is unavailable, falls back to an OCR-text-based or
-    context-based caption so ingestion never hard-fails.
-  - Tiny embedded images (icons, bullets, logos) below `min_image_bytes` are
-    skipped so they don't pollute retrieval with noise chunks.
-"""
-from __future__ import annotations
+  - Captions use text detected by local OCR or nearby document context.
 
-import base64
 import logging
 import os
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-import httpx
 
 from configs.settings import get_settings
 from ingestion.idp_pipeline import Chunk, RawDocument, count_tokens
@@ -158,53 +150,9 @@ def ocr_image(image_bytes: bytes) -> str:
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# CAPTIONING (vision model via Ollama)
+# OCR CAPTIONS
 # ════════════════════════════════════════════════════════════════════════════
-_CAPTION_PROMPT = (
-    "Describe this image in 1-3 sentences for a document search index. "
-    "If it is a diagram, architecture diagram, flowchart, screenshot, or "
-    "chart, say so explicitly and describe what it shows (components, "
-    "labels, relationships). Be factual and specific."
-)
-
-
-async def caption_image_async(
-    image_bytes: bytes, ocr_text: str = "", context_hint: str = ""
-) -> str:
-    """
-    Caption an image using a vision-capable Ollama model (qwen2.5-vl).
-
-    Falls back to an OCR-text-based or context-based caption if the vision
-    model / Ollama is unavailable — captioning is a quality enhancement, not
-    a hard ingestion dependency.
-    """
-    try:
-        b64 = base64.b64encode(image_bytes).decode("ascii")
-        prompt = _CAPTION_PROMPT
-        if ocr_text:
-            prompt += f"\n\nText detected in the image (OCR): {ocr_text[:300]}"
-        if context_hint:
-            prompt += f"\n\nSurrounding document context: {context_hint[:200]}"
-
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                f"{settings.ollama_base_url}/api/generate",
-                json={
-                    "model": settings.vision_model,
-                    "prompt": prompt,
-                    "images": [b64],
-                    "stream": False,
-                    "options": {"temperature": 0.2, "num_predict": 150},
-                },
-            )
-            data = resp.json()
-            caption = data.get("response", "").strip()
-            if caption:
-                return caption
-    except Exception as e:
-        logger.debug(f"Vision captioning unavailable ({settings.vision_model}): {e}")
-
-    # ── Fallback captions (no vision model available) ──────────────────────
+def caption_image(ocr_text: str = "", context_hint: str = "") -> str:
     if ocr_text:
         return f"Image containing text: {ocr_text[:200]}"
     if context_hint:
@@ -294,7 +242,7 @@ async def extract_image_chunks(
             continue  # skip icons/bullets/logos
 
         ocr_text = ocr_image(img.image_bytes)
-        caption = await caption_image_async(img.image_bytes, ocr_text, img.context_hint)
+        caption = caption_image(ocr_text, img.context_hint)
         chunks.append(build_image_chunk(raw_doc, img, i, ocr_text, caption, save_dir))
 
     if chunks:

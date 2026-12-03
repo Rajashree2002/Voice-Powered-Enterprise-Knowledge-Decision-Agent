@@ -171,8 +171,8 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"⚠️  PostgreSQL unavailable: {e}")
 
-    ollama_ok = await llm_service.check_ollama()
-    logger.info(f"{'✅' if ollama_ok else '⚠️ '} Ollama: {'ready' if ollama_ok else 'offline'} ({settings.ollama_model})")
+    logger.info("Gemini text generation: %s (%s)",
+                "configured" if model_service.configured else "not configured", settings.gemini_text_model)
     logger.info("🎉 Enterprise Knowledge Copilot v3 ready!")
     yield
     logger.info("Shutting down...")
@@ -199,11 +199,15 @@ from api.chat_context_service import router as chat_context_router
 app.include_router(chat_context_router, tags=["chat"])
 from api.plant_actions import router as plant_router
 from api.maintenance import router as maintenance_router
+from api.notifications import router as notifications_router
+from api.ticket_submission import router as ticket_submission_router
 from api.plant_knowledge import router as plant_knowledge_router
 from api.voice import router as voice_router
 from api.voice_media import router as voice_media_router
 app.include_router(plant_router)
 app.include_router(maintenance_router)
+app.include_router(notifications_router)
+app.include_router(ticket_submission_router)
 app.include_router(plant_knowledge_router)
 app.include_router(voice_router)
 app.include_router(voice_media_router)
@@ -454,7 +458,7 @@ async def clear_knowledge_base(req: ClearKnowledgeBaseRequest, current_user: Cur
 class ChatRequest(BaseModel):
     query: str
     knowledge_mode: Literal["general", "manufacturing", "workspace"] = "general"
-    provider: Literal["ollama", "openrouter", "gemini"] = "ollama"
+    provider: Literal["gemini"] = "gemini"
     model: Optional[str] = Field(default=None, max_length=200)
     voice_reply: bool = False
     session_id: Optional[str] = None
@@ -492,6 +496,7 @@ class ChatResponse(BaseModel):
     citation_status: str = 'grounded'
     answer_mode: Literal["general", "manufacturing", "workspace"] = "workspace"
     general_fallback: bool = False
+    workflow: dict | None = None
 
 
 def _non_document_chat(req, current_user, reply, intent='OUT_OF_SCOPE'):
@@ -569,9 +574,9 @@ def _persist_response(req, current_user, response, response_kind='chat'):
     from api.guardrails import safe_metadata
     query = ('[Request blocked by safety checks.]'
              if response.guardrail.get('stage') == 'input' else req.query)
-    metadata = response.model_dump(exclude={'answer', 'citations', 'confidence', 'session_id'})
+    metadata = response.model_dump(exclude={'answer', 'citations', 'confidence', 'session_id', 'workflow'})
     metadata.update(trace_version=1, response_kind=response_kind,
-                    provider=getattr(req, 'provider', 'ollama'), model=getattr(req, 'model', None))
+                    provider=getattr(req, 'provider', 'gemini'), model=getattr(req, 'model', None))
     if response_kind == 'agent':
         metadata['pipeline_trace'] = [dict(step=s.step, name=s.action,
             action_input=s.action_input, observation=s.observation) for s in response.steps] or [
@@ -594,8 +599,6 @@ async def chat(req: ChatRequest, current_user: CurrentUser = Depends(get_current
     from api.guardrails import check_input, check_output, safe_history, safe_metadata, GuardrailViolation
     import time
     started = time.monotonic()
-    if req.voice_reply and req.provider == "ollama" and not req.model and settings.voice_ollama_model:
-        req = req.model_copy(update={"model": settings.voice_ollama_model})
     if "knowledge_mode" not in req.model_fields_set and (req.repository_filter or req.department_filter or req.document_ids):
         req = req.model_copy(update={"knowledge_mode": "workspace"})
     req = req.model_copy(update={'session_id': req.session_id or str(uuid.uuid4()),
@@ -606,7 +609,24 @@ async def chat(req: ChatRequest, current_user: CurrentUser = Depends(get_current
         if reply := non_document_reply(req.query):
             response = _non_document_chat(req, current_user, reply).model_copy(update={"answer_mode": "general"})
         else:
-            response = await _configured_chat(req, current_user)
+            from api.workflow_assistant import identify_workflow, workflow_rows
+            intent = None
+            if current_user.user_id != "anonymous":
+                intent = await identify_workflow(llm_service, req.query, history=req.chat_history or (), model=req.model)
+            if intent:
+                signed_in_roles(current_user)
+                workflow = {"action": intent.action}
+                if intent.action == "raise_ticket":
+                    workflow["ticket"] = intent.ticket.model_dump() if intent.ticket else None
+                else:
+                    rows = await workflow_rows(intent, current_user)
+                    workflow.update(rows)
+                    if intent.action == "inbox":
+                        workflow["filters"] = intent.filters.model_dump(mode="json", exclude_none=True)
+                response = _non_document_chat(req, current_user, intent.reply, intent="PERSONAL_WORKFLOW")
+                response = response.model_copy(update={"workflow": workflow, "low_confidence": False})
+            else:
+                response = await _configured_chat(req, current_user)
     except GuardrailViolation as violation:
         response = _blocked_chat(req, current_user, violation)
     try:
@@ -644,7 +664,7 @@ async def _run_chat(req: ChatRequest, current_user: CurrentUser):
     """
     import time
     signed_in_roles(current_user)
-    if req.provider in {"openrouter", "gemini"} and current_user.user_id == "anonymous":
+    if current_user.user_id == "anonymous":
         raise HTTPException(401, "Sign in to use hosted models")
     await model_service.validate(req.provider, req.model)
     t_start = time.time()
@@ -746,7 +766,7 @@ async def _run_chat(req: ChatRequest, current_user: CurrentUser):
     # TCK000002") AND that ID is an exact PK match in Postgres, answer
     # directly from the row — skip hybrid_engine.retrieve_cascading() (dense/
     # BM25/rerank against semantically-similar-but-wrong tickets) AND the
-    # Ollama LLM call entirely. This is both faster (PK lookup is <2ms vs.
+    # Generation call entirely. This is both faster (PK lookup is <2ms vs.
     # ~120s for a CPU LLM generation) and correct — the LLM was previously
     # asked to "explain" 3 semantically-similar-but-different tickets and
     # produced a wrong/hedged answer even though the exact ticket existed.
@@ -994,7 +1014,7 @@ async def _run_chat(req: ChatRequest, current_user: CurrentUser):
         # `result.chunks` = 1 outline chunk per scoped doc + an
         # evenly-spaced content sample (up to top_k=8 per doc). Sending
         # ALL of that uncapped to the LLM can produce a prompt large
-        # enough that small/CPU-bound models (e.g. phi3:mini) time out
+        # enough that generation may time out
         # (180s). Cap at 6 chunks/doc — outline + ~5 samples is normally
         # plenty for an overview — while still far above the default 3.
         _doc_count = max(1, result.pipeline_stats.get("chunks_per_document") and len(result.pipeline_stats["chunks_per_document"]) or 1)
@@ -1440,7 +1460,7 @@ async def agent_chat(req: AgentChatRequest, current_user: CurrentUser = Depends(
 async def _run_agent_chat(req: AgentChatRequest, current_user: CurrentUser):
     """
     ReAct loop over document_search / ticket_lookup / summarizer tools,
-    with a deterministic Plan-Execute fallback if no local LLM is available.
+    with a deterministic Plan-Execute fallback if Gemini is unavailable.
     """
     signed_in_roles(current_user)
     if agent_orchestrator is None:
@@ -2762,7 +2782,6 @@ async def status():
     except Exception as e:
         qdrant_info = {"error": str(e)}
 
-    ollama_ok = await llm_service.check_ollama()
     repos = []
     if repo_service:
         try:
@@ -2773,8 +2792,8 @@ async def status():
     return {
         "status": "running",
         "version": "2.0",
-        "model": settings.ollama_model,
-        "ollama_ready": ollama_ok,
+        "model": settings.gemini_text_model,
+        "gemini_configured": model_service.configured,
         "qdrant": qdrant_info,
         "bm25_docs": bm25_store.doc_count if bm25_store else 0,
         "embedding_model": settings.embedding_model,

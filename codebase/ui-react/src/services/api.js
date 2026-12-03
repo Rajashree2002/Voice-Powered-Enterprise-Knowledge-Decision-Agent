@@ -43,10 +43,18 @@ export const api = {
 
   // ── Chat ────────────────────────────────────────────────────────────────────
   chat: (body) => request('/chat', { method: 'POST', body: JSON.stringify(body) }),
+  notifications: (filters, signal) => request(`/notifications?${new URLSearchParams(filters)}`, { signal }),
+  unreadNotifications: () => request('/notifications/unread-count'),
+  setNotificationRead: (id, read) => request(`/notifications/${encodeURIComponent(id)}`, {
+    method: 'PATCH', body: JSON.stringify({ read }),
+  }),
+  submitTicket: body => request('/tickets', { method: 'POST', body: JSON.stringify(body) }),
+  ticketDetail: id => request(`/tickets/detail/${encodeURIComponent(id)}`),
+  myTickets: page => request(`/tickets/mine?page=${page}`),
   voiceReference: (docId, page, signal) =>
     request(`/voice/references/${docId}/${page}`, { signal }, response => response.blob()),
-  maintenanceTasks: (status, page, assignee) =>
-    request(`/maintenance/tasks?${new URLSearchParams({ status, page, ...(assignee ? { assignee } : {}) })}`),
+  maintenanceTasks: (status, page, assignee, task) =>
+    request(`/maintenance/tasks?${new URLSearchParams({ status, page, ...(assignee ? { assignee } : {}), ...(task ? { task } : {}) })}`),
   maintenanceAssignees: () => request('/maintenance/assignees'),
   saveMaintenanceTask: (task, id) => request(`/maintenance/tasks${id ? `/${id}` : ''}`, {
     method: id ? 'PUT' : 'POST', body: JSON.stringify(task),

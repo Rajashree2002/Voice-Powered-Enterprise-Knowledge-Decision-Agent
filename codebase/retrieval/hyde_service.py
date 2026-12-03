@@ -14,8 +14,8 @@ Triggers:
   - Dense top score < 0.55 (first-pass retrieval is weak)
   - Always on for SUMMARIZE intent (user wants document-level match)
 
-CPU-safe: uses Ollama phi3:mini locally, async, 8s timeout.
-Falls back gracefully to original query if Ollama unavailable.
+Gemini generates hypothetical passages asynchronously with an 8-second request timeout.
+Falls back gracefully to original query if Gemini unavailable.
 """
 from __future__ import annotations
 
@@ -26,12 +26,9 @@ import logging
 import re
 from typing import Optional
 
-import httpx
 
-from configs.settings import get_settings
 
 logger = logging.getLogger(__name__)
-settings = get_settings()
 
 # HyDE prompt — instructs LLM to write a realistic document passage
 _HYDE_PROMPT = """You are a document retrieval assistant. Given a user query, write a SHORT (3-5 sentence) passage from an internal enterprise document that would PERFECTLY answer this query.
@@ -94,46 +91,32 @@ class HyDEService:
             logger.debug(f"HyDE cache hit for: {query[:50]}")
             return self._cache[key], True
 
-        # ── Call Ollama ───────────────────────────────────────────────────────
+        # ── Call Gemini ───────────────────────────────────────────────────────
         prompt = _HYDE_PROMPT.format(query=query)
         try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.post(
-                    f"{settings.ollama_base_url}/api/generate",
-                    json={
-                        "model": settings.ollama_model,
-                        "prompt": prompt,
-                        "stream": False,
-                        "options": {
-                            "temperature": 0.3,
-                            "num_predict": 150,
-                            "stop": ["\n\n", "Query:"],
-                        },
-                    },
-                )
-                data = resp.json()
-                passage = data.get("response", "").strip()
+            from api.model_service import model_service
+            passage = await model_service.complete_gemini(None, "", prompt, max_tokens=160, timeout=8.0)
 
-                # Clean up any leaked prompt fragments
-                passage = re.sub(r'^(Document passage:|Passage:)\s*', '', passage, flags=re.IGNORECASE)
-                passage = passage.strip()
+            # Clean up any leaked prompt fragments
+            passage = re.sub(r'^(Document passage:|Passage:)\s*', '', passage, flags=re.IGNORECASE)
+            passage = passage.strip()
 
-                if len(passage) < 20:
-                    logger.debug("HyDE returned too short, using original query")
-                    return query, False
+            if len(passage) < 20:
+                logger.debug("HyDE returned too short, using original query")
+                return query, False
 
-                # Cache with LRU eviction
-                if len(self._cache) >= self._max_cache:
-                    # Evict oldest key
-                    oldest = next(iter(self._cache))
-                    del self._cache[oldest]
-                self._cache[key] = passage
+            # Cache with LRU eviction
+            if len(self._cache) >= self._max_cache:
+                # Evict oldest key
+                oldest = next(iter(self._cache))
+                del self._cache[oldest]
+            self._cache[key] = passage
 
-                logger.info(f"HyDE generated ({len(passage)} chars) for: {query[:50]}")
-                return passage, True
+            logger.info(f"HyDE generated ({len(passage)} chars) for: {query[:50]}")
+            return passage, True
 
         except Exception as e:
-            logger.debug(f"HyDE skipped (Ollama unavailable): {e}")
+            logger.debug(f"HyDE skipped (Gemini unavailable): {e}")
             return query, False
 
     async def generate_for_sub_queries(

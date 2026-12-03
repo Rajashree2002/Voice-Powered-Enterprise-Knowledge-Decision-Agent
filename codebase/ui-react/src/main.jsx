@@ -17,6 +17,8 @@ import Tickets from './pages/Tickets'
 import Chat from './pages/Chat'
 import Voice from './pages/Voice'
 import Maintenance from './pages/Maintenance'
+import Notifications from './pages/Notifications'
+import { MyTickets, NewTicket, TicketDetail } from './pages/TicketWorkflow'
 import Admin from './pages/Admin'
 import AccessRequests from './pages/AccessRequests'
 
@@ -44,6 +46,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="/documents/:docId" element={<DocumentDetail />} />
             <Route path="/sources/document" element={<DocumentSource />} />
             <Route path="/tickets" element={<Tickets />} />
+            <Route path="/tickets/new" element={<NewTicket />} />
+            <Route path="/tickets/mine" element={<MyTickets />} />
+            <Route path="/tickets/:ticketId" element={<TicketDetail />} />
+            <Route path="/notifications" element={<Notifications />} />
             <Route path="/chat" element={<Chat />} />
             <Route path="/voice" element={<Voice />} />
             <Route path="/maintenance" element={<Maintenance />} />

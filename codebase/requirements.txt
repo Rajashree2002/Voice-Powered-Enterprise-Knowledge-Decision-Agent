@@ -12,8 +12,6 @@ sentence-transformers==3.0.0          # BAAI/bge-small-en-v1.5 (primary embeddin
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch>=2.3.0
 
-# ── LLM (Ollama handles model serving — no torch VRAM needed) ───────────────
-ollama==0.2.1                         # Python client for local Ollama server
 faster-whisper==1.2.1                 # Recover transcription when Gemini Live misses a turn
 
 # ── Vector Store ─────────────────────────────────────────────────────────────

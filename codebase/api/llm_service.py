@@ -1,7 +1,7 @@
 """
 api/llm_service.py  —  Context Builder + LLM Response Generation
 
-Builds the token-budgeted context window and calls Ollama for generation.
+Builds the token-budgeted context window and calls Gemini for generation.
 Handles:
   - Max 8 chunks, max 3 per document
   - Citation attachment
@@ -17,17 +17,13 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import AsyncGenerator, Dict, List, Optional
 
-import httpx
-from fastapi import HTTPException
 import tiktoken
 
-from configs.settings import get_settings
 from api.guardrails import (check_input, check_output, safe_history, GuardrailViolation,
                             OUTPUT_MESSAGE, INPUT_MESSAGE, SAFETY_INSTRUCTIONS)
 from retrieval.hybrid_engine import RetrievalResult, RetrievedChunk
 
 logger = logging.getLogger(__name__)
-settings = get_settings()
 
 _tokenizer = tiktoken.get_encoding("cl100k_base")
 
@@ -67,7 +63,8 @@ RULES:
 6. Never guess or hallucinate. If unsure, say "Based on available documentation..."
 7. Cite documents only when they support a factual answer. If the requested information
    is absent, give a brief explanation without [Source N] markers or a Sources footer.
-8. Reply in the current user's language, script and code-switching style.
+8. Detect the language on each turn. Reply in the latest user's language, script and code-switching style.
+   Honor an explicit language request. Use prior turns for context without inheriting their language.
 
 FORMAT:
 - Lead with the direct answer
@@ -132,11 +129,7 @@ def build_context(
 
 
 class LLMService:
-    """Ollama-backed LLM service with streaming support."""
-
-    def __init__(self):
-        self.base_url = settings.ollama_base_url
-        self.model = settings.ollama_model
+    """Gemini-backed generation with citation and safety checks."""
 
     async def generate(
         self,
@@ -163,34 +156,7 @@ class LLMService:
         context, citations = build_context(chunks)
         prompt = self._build_prompt(query, context, chat_history)
 
-        try:
-            async with httpx.AsyncClient(timeout=180.0) as client:
-                resp = await client.post(
-                    f"{self.base_url}/api/generate",
-                    json={
-                        "model": self.model,
-                        "prompt": prompt,
-                        "system": _SYSTEM_PROMPT,
-                        "stream": False,
-                        "options": {
-                            "temperature": 0.1,   # low temp = factual, consistent
-                            "top_p": 0.9,
-                            "num_predict": 1024,
-                        },
-                    },
-                )
-                data = resp.json()
-                answer = data.get("response", "").strip()
-
-        except Exception as e:
-            logger.error(f"Ollama error: {e}")
-            answer = (
-                "I encountered an error generating a response. "
-                "Please check that Ollama is running: `ollama serve`\n"
-                f"Model required: `ollama pull {self.model}`"
-            )
-
-        check_output(answer)
+        answer = await self.complete_prompt("gemini", None, _SYSTEM_PROMPT, prompt)
         return LLMResponse(
             answer=answer,
             citations=citations,
@@ -225,8 +191,8 @@ class LLMService:
                               "guardrail": {"blocked": True, "stage": violation.stage, "category": violation.category}})
             yield json.dumps({"type": "done", "confidence": 0})
         except Exception as e:
-            logger.error(f"Ollama streaming error: {e}")
-            yield json.dumps({"type": "error", "text": "LLM unavailable. Is Ollama running?"})
+            logger.warning("Gemini response unavailable (%s)", type(e).__name__)
+            yield json.dumps({"type": "error", "text": "Gemini is temporarily unavailable."})
 
     def _build_prompt(
         self,
@@ -257,26 +223,8 @@ class LLMService:
                               *, max_tokens: Optional[int] = None) -> str:
         from api.model_service import model_service
 
-        if provider == "gemini":
-            answer = await model_service.complete_gemini(model, system, prompt)
-        elif provider == "openrouter":
-            answer = await model_service.complete(model, system, prompt)
-        else:
-            try:
-                async with httpx.AsyncClient(timeout=180) as client:
-                    payload = {
-                        "model": model or self.model, "system": system, "prompt": prompt,
-                        "stream": False, "options": {"temperature": 0.1, "num_predict": max_tokens or 768},
-                    }
-                    if max_tokens is not None:
-                        payload["think"] = False
-                    response = await client.post(f"{self.base_url}/api/generate", json=payload)
-                    response.raise_for_status()
-                    answer = response.json().get("response", "").strip()
-            except (httpx.HTTPError, ValueError) as error:
-                raise HTTPException(502, "Ollama could not complete the request.") from error
-        if not answer:
-            raise HTTPException(502, "The selected model returned an empty response.")
+        await model_service.validate(provider, model)
+        answer = await model_service.complete_gemini(model, system, prompt, max_tokens=max_tokens or 1024)
         check_output(answer)
         return answer
 
@@ -287,7 +235,7 @@ class LLMService:
         citations: List[Dict],
         is_low_confidence: bool,
         chat_history: Optional[List[Dict]] = None,
-        provider: str = "ollama",
+        provider: str = "gemini",
         model: Optional[str] = None,
     ) -> Dict:
         """
@@ -303,49 +251,5 @@ class LLMService:
             return {"answer": msg, "low_confidence": True}
 
         prompt = self._build_prompt(query, context, chat_history)
-        if provider in {"openrouter", "gemini"}:
-            from api.model_service import model_service
-            complete = model_service.complete_gemini if provider == "gemini" else model_service.complete
-            answer = await complete(model, _SYSTEM_PROMPT, prompt)
-            check_output(answer)
-            return {"answer": answer, "low_confidence": False}
-        try:
-            async with httpx.AsyncClient(timeout=180.0) as client:
-                resp = await client.post(
-                    f"{self.base_url}/api/generate",
-                    json={
-                        "model": model or self.model,
-                        "prompt": prompt,
-                        "system": _SYSTEM_PROMPT,
-                        "stream": False,
-                        "options": {"temperature": 0.1, "top_p": 0.9, "num_predict": 1024},
-                    },
-                )
-                data = resp.json()
-                answer = data.get("response", "").strip()
-        except httpx.TimeoutException:
-            logger.error("Ollama request timed out after 180s")
-            answer = (
-                "The model took too long to respond (over 180s). This usually "
-                "means the CPU is under heavy load or the prompt is very long. "
-                "Try a shorter/more specific question, or switch to a smaller "
-                f"model than `{self.model}`."
-            )
-        except Exception as e:
-            logger.error(f"Ollama error: {e}")
-            answer = (
-                "LLM unavailable. Ensure Ollama is running: `ollama serve`\n"
-                f"Model required: `ollama pull {self.model}`"
-            )
-        check_output(answer)
+        answer = await self.complete_prompt(provider, model, _SYSTEM_PROMPT, prompt)
         return {"answer": answer, "low_confidence": False}
-
-    async def check_ollama(self) -> bool:
-        """Health check for Ollama service."""
-        try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
-                r = await client.get(f"{self.base_url}/api/tags")
-                models = [m["name"] for m in r.json().get("models", [])]
-                return any(self.model.split(":")[0] in m for m in models)
-        except Exception:
-            return False

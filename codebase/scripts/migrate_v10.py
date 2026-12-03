@@ -12,7 +12,7 @@ def migrate():
     engine = create_engine(get_settings().postgres_url)
     try:
         with engine.begin() as connection:
-            for name in ("migration_v10.sql", "migration_v11.sql", "migration_v12.sql"):
+            for name in ("migration_v10.sql", "migration_v11.sql", "migration_v12.sql", "migration_v13.sql"):
                 connection.execute(text((directory / name).read_text(encoding="utf-8")))
             connection.execute(text("LOCK TABLE spares IN SHARE ROW EXCLUSIVE MODE"))
             if not connection.execute(text("SELECT 1 FROM spares LIMIT 1")).scalar():
@@ -27,4 +27,4 @@ def migrate():
 
 if __name__ == "__main__":
     migrate()
-    print("Plant repository and maintenance tables are ready.")
+    print("Plant repository, maintenance, and notification tables are ready.")

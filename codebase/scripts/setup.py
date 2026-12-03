@@ -12,7 +12,7 @@ Does:
   5. Starts PostgreSQL via Docker
   6. Starts Redis via Docker
   7. Creates database schema
-  8. Pulls Ollama model
+  8. Prepares the application configuration
   9. Prints startup instructions
 """
 import os
@@ -45,6 +45,7 @@ VENV_PIP = f"{VENV}\\Scripts\\pip.exe" if IS_WINDOWS else f"{VENV}/bin/pip"
 
 
 def main():
+    print("Configure GEMINI_API_KEY in configs/.env before using Chat Assistant.")
     print("\n" + "="*60)
     print("  Enterprise Knowledge Copilot — Phase 1 Setup")
     print("="*60 + "\n")
@@ -56,13 +57,6 @@ def main():
         print("   Docker is needed for Qdrant, PostgreSQL, and Redis.")
         sys.exit(1)
     print("  ✅ Docker found")
-
-    if not check_command("ollama --version"):
-        print("⚠️  Ollama not found. Install from https://ollama.ai")
-        print("   Then run: ollama pull phi3:mini")
-        print("   Continuing without Ollama (you'll need it for LLM responses)")
-    else:
-        print("  ✅ Ollama found")
 
     # Python venv
     print("\n📦 Setting up Python environment...")
@@ -130,13 +124,6 @@ def main():
         check=False
     )
 
-    # Ollama model
-    if check_command("ollama --version"):
-        print("\n🤖 Pulling Ollama model (phi3:mini ~2.3GB)...")
-        print("  This may take 5-15 min depending on internet speed...")
-        run("ollama pull phi3:mini", check=False)
-        print("  ✅ Model ready")
-
     # Copy env file
     if not os.path.exists("configs/.env"):
         import shutil
@@ -160,8 +147,6 @@ def main():
     else:
         print(f"    {VENV}/bin/streamlit run ui/app.py")
 
-    print("\n  Terminal 3 — Ollama (if not running):")
-    print("    ollama serve")
 
     print("\n📄 First steps after startup:")
     print("  1. Open http://localhost:8501 (Streamlit UI)")

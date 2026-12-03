@@ -13,7 +13,7 @@ router = APIRouter()
 
 class ContextUpdate(BaseModel):
     request_id: UUID
-    provider: Optional[Literal['ollama', 'openrouter', 'gemini']] = None
+    provider: Optional[Literal['gemini']] = None
     model: Optional[str] = Field(default=None, min_length=1, max_length=200)
     document_ids: List[UUID] = Field(default_factory=list, max_length=1000)
     bundle_ids: List[UUID] = Field(default_factory=list, max_length=1000)
@@ -68,7 +68,7 @@ class ChatContextService:
             def event(kind, content, **details):
                 events.append((kind,content,details))
             if session.context_state is None and state['model'] is None:
-                event('model_removed', 'Model selection cleared; using the local default.')
+                event('model_removed', 'Model selection cleared; using the default Gemini model.')
             if (previous.get('provider'),previous.get('model')) != (state['provider'],state['model']):
                 if previous.get('model'):
                     event('model_removed', f"Model removed: {previous['model']}", provider=previous.get('provider'),model=previous['model'])

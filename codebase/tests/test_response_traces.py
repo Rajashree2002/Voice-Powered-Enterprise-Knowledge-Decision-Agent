@@ -27,13 +27,13 @@ class ResponseTraceTests(unittest.IsolatedAsyncioTestCase):
              patch.object(main,'_configured_chat',AsyncMock(side_effect=[self.response(1), self.response(2)])):
             for question in ['Explain policy', 'Explain approvals']:
                 response = await main.chat(main.ChatRequest(query=question,session_id='session',
-                    provider='openrouter',model='test/model:free'),SimpleNamespace(user_id='owner'))
+                    provider='gemini',model='gemini-2.5-flash'),SimpleNamespace(user_id='owner'))
                 saved = history.add_message.call_args.kwargs
                 self.assertEqual(saved['retrieval_meta']['pipeline_trace'],response.pipeline_trace)
                 self.assertEqual(saved['retrieval_meta']['retrieval_trace'],response.retrieval_trace)
                 self.assertEqual(saved['retrieval_meta']['retrieval_transparency'],response.retrieval_transparency)
                 self.assertEqual(saved['retrieval_meta']['confidence_breakdown'],response.confidence_breakdown)
-                self.assertEqual(saved['retrieval_meta']['model'],'test/model:free')
+                self.assertEqual(saved['retrieval_meta']['model'],'gemini-2.5-flash')
         self.assertEqual(history.add_message.call_count,4)
         turns = history.add_message.call_args_list[1::2]
         self.assertEqual([c.kwargs['retrieval_meta']['pipeline_trace'][0]['step'] for c in turns],[1,2])

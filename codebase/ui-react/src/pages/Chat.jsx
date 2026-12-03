@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { useSearchParams, useNavigate } from 'react-router-dom'
+import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import {
   Send, Brain, User, ChevronDown, ChevronUp, ThumbsUp, ThumbsDown,
   Zap, Database, BarChart2, BookOpen, GitBranch,
@@ -11,6 +11,33 @@ import BundlePanel from '../components/BundlePanel'
 import ModelSelector from '../components/ModelSelector'
 import { citationHref, citationParts, uniqueCitationSources } from '../services/citations'
 import clsx from 'clsx'
+
+function WorkflowLinks({ workflow }) {
+  if (workflow.action === 'raise_ticket') {
+    return workflow.ticket && <Link className="btn-primary mt-2" to="/tickets/new"
+      state={{ ticketDraft: workflow.ticket }}>Review ticket draft</Link>
+  }
+  const rows = workflow.notifications || workflow.tickets || []
+  const notifications = workflow.action === 'inbox'
+  const params = new URLSearchParams(workflow.filters)
+  const paths = {
+    approval: '/maintenance?task=', schedule: '/maintenance?task=', decision: '/maintenance?task=',
+    document: '/documents/', ticket: '/tickets/',
+  }
+  return <div className="mt-2 space-y-2">
+    {rows.length > 0 ? <ul className="space-y-1">
+      {rows.slice(0, 5).map(row => <li key={row.id || row.ticket_id}>
+        <Link className="text-sm text-brand-300 hover:underline"
+          to={notifications ? paths[row.kind] + row.target_id : `/tickets/${row.ticket_id}`}>
+          {row.title || row.subject}{row.event_date ? ` · ${row.event_date}` : ''}
+        </Link>
+      </li>)}
+    </ul> : <p className="text-xs text-slate-400">No matching items.</p>}
+    <Link className="btn-ghost text-xs" to={notifications ? `/notifications?${params}` : '/tickets/mine'}>
+      {notifications ? 'Open notifications' : 'Open my tickets'}
+    </Link>
+  </div>
+}
 
 const REPO_COLORS = {
   HR:'#10b981', Finance:'#f59e0b', IT:'#3b82f6',
@@ -276,6 +303,7 @@ function Message({ msg, sessionId, onToggleSources, onToggleTrace }) {
                 className="text-brand-300 underline underline-offset-2 hover:text-brand-200">{part.text}</a>
             : part.text)}
         </div>
+        {m.workflow && <WorkflowLinks workflow={m.workflow} />}
         {m.answer_mode === 'general' && <p className="mt-2 text-xs text-slate-400">
           {m.general_fallback ? 'General answer · No matching knowledge source' : 'General answer'}
         </p>}
@@ -350,7 +378,10 @@ export default function Chat() {
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [knowledgeMode, setKnowledgeMode] = useState('general')
-  const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('ekc-answer-model') ?? 'ollama|phi3:mini')
+  const [selectedModel, setSelectedModel] = useState(() => {
+    const saved = localStorage.getItem('ekc-answer-model')
+    return saved?.startsWith('gemini|') ? saved : ''
+  })
   function selectModel(value) {
     if (loading || loadingHistory) return
     applyContext({ ...selectionRef.current, model: value })
@@ -461,7 +492,7 @@ export default function Chat() {
       setContextError('')
       const state = res.context_state
       const next = {
-        model: state ? (state.model ? `${state.provider}|${state.model}` : '') : selectionRef.current.model,
+        model: state ? (state.provider === 'gemini' && state.model ? `gemini|${state.model}` : '') : selectionRef.current.model,
         docs: (state?.documents || []).map(doc => ({ docId: doc.doc_id, filename: doc.filename, repo: doc.repository })),
         bundleIds: state?.bundle_ids || [],
       }
@@ -605,7 +636,7 @@ export default function Chat() {
       const body = {
         query: q,
         knowledge_mode: knowledgeMode,
-        provider: saved.context_state.provider || 'ollama',
+        provider: 'gemini',
         model: saved.context_state.model,
         session_id: sessionId,
         chat_history: history,
@@ -639,6 +670,7 @@ export default function Chat() {
           citation_status: resp.citation_status,
           answer_mode: resp.answer_mode,
           general_fallback: resp.general_fallback,
+          workflow: resp.workflow,
           pipeline_trace: resp.pipeline_trace,
           pipeline_stats: resp.pipeline_stats,
           retrieval_trace: resp.retrieval_trace,

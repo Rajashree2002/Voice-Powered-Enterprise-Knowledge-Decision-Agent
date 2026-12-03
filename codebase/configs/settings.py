@@ -33,21 +33,12 @@ class Settings(BaseSettings):
     redis_db: int = 0
 
     # LLM
-    ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "phi3:mini"
-    voice_ollama_model: str | None = None
-    openrouter_api_key: SecretStr = SecretStr("")
     gemini_api_key: SecretStr = SecretStr("")
     gemini_live_model: str = "gemini-3.1-flash-live-preview"
-    gemini_text_model: str = "gemini-3.1-flash-lite"
-    openrouter_api_keys: SecretStr = SecretStr("")  # comma-separated failover keys; overrides the legacy key
-    # P6: Level-2 LLM intent classifier model. qwen2.5:3b preferred (better
-    # instruction following for classification); falls back to phi3:mini.
-    intent_classifier_model: str = "qwen2.5:3b"
+    gemini_text_model: str = "gemini-3.5-flash-lite"
+    gemini_alternate_models: str = ""
 
     # ── P9: Image-aware retrieval ───────────────────────────────────────────
-    # Vision-capable Ollama model used to caption extracted images/diagrams.
-    vision_model: str = "gemma3:4b"
     # Where extracted images are saved on disk (referenced by Chunk.image_path).
     image_storage_dir: str = "/tmp/ekc_images"
     # Skip tiny embedded images (icons, bullets, logos) below this byte size.

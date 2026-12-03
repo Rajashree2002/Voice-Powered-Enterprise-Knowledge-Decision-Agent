@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 from retrieval.query_understanding import QueryUnderstanding
 
@@ -8,14 +8,7 @@ class TicketAnalyticsRoutingTests(unittest.IsolatedAsyncioTestCase):
     async def classify_as_ticket_analytics(self, query):
         pipeline = QueryUnderstanding()
         ctx = pipeline.process(query)
-        response = MagicMock()
-        response.json.return_value = {"response": "TICKET_ANALYTICS"}
-        client = MagicMock()
-        client.post = AsyncMock(return_value=response)
-        manager = MagicMock()
-        manager.__aenter__ = AsyncMock(return_value=client)
-        manager.__aexit__ = AsyncMock(return_value=False)
-        with patch('retrieval.query_understanding.httpx.AsyncClient', return_value=manager):
+        with patch('api.model_service.model_service.complete_gemini', AsyncMock(return_value='TICKET_ANALYTICS')):
             return await pipeline.classify_intent_llm(ctx)
 
     async def test_leave_entitlement_cannot_become_ticket_count(self):

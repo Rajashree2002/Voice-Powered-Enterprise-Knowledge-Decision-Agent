@@ -7,16 +7,16 @@ The editable diagram is in [architecture.mmd](architecture.mmd). Paste its conte
 ## Main flows
 
 1. **Ask a question:** React sends an authenticated request through the `/api` proxy. The backend applies safety checks, resolves conversation and document scope, understands the query, retrieves accessible evidence, fuses and reranks results, builds context, and generates a checked answer with citations and confidence. Certain non-document questions bypass retrieval. The optional agent uses document search, ticket lookup, and summarization tools.
-2. **Add knowledge:** Uploads become cancellable background jobs. The pipeline parses documents, classifies and chunks text, hashes PII, enriches chunks using Ollama, and optionally extracts images through OCR and vision. It stores embeddings and chunk payloads in Qdrant, updates BM25, persists relational records in PostgreSQL, and preserves original files on disk. Ticket CSV imports have a separate ingestion path.
+2. **Add knowledge:** Uploads become cancellable background jobs. The pipeline parses documents, classifies and chunks text, hashes PII, adds search metadata locally, and optionally extracts images through OCR. It stores embeddings and chunk payloads in Qdrant, updates BM25, persists relational records in PostgreSQL, and preserves original files on disk. Ticket CSV imports have a separate ingestion path.
 3. **Improve results:** Query analytics, evaluations, knowledge gaps, and user feedback are persisted. Feedback-derived chunk boosts influence subsequent ranking.
 
 ## Implementation details
 
 - Qdrant stores four named vectors: `content`, `summary`, `question`, and `keyword`. The normal hybrid retrieval path explicitly searches content, question, and summary vectors plus BM25. Storing a keyword vector does not imply a separate keyword-vector search branch in that path.
 - BM25 searches in backend memory; Redis persists its corpus between restarts. Redis also provides optional embedding caching.
-- BGE embeddings and the MiniLM cross-encoder run locally in the Python application. Ollama serves generation models. OpenRouter is an optional answer-generation provider; selecting it does not move local ingestion or retrieval to the cloud.
+- BGE embeddings and the MiniLM cross-encoder run locally in the Python application. Gemini generates chat answers and supports query understanding. Ingestion and embedding run locally.
 - JWT authentication, repository roles, document visibility filters, and source-download authorization are enforced by the application. The sharing gateway adds password protection and API restrictions when enabled.
-- Ports shown for PostgreSQL (`55432`) and Ollama (`11435`) follow this workspace's documented native setup in `LOCAL-SETUP.md`. Source defaults are PostgreSQL `5432` and Ollama `11434`; deployments can override settings.
+- PostgreSQL uses port 55432 in the native setup. Deployments can override the default port 5432.
 - Model names and provider availability are configurable. The default answer model is `phi3:mini`, with separate configuration for intent classification and vision.
 
 ## Source references

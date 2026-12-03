@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic, MicOff, Square } from 'lucide-react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { api } from '../services/api'
 import { citationHref } from '../services/citations'
 
@@ -118,6 +118,8 @@ export default function Voice() {
   const [turns, setTurns] = useState([])
   const [usage, setUsage] = useState(null)
   const [language, setLanguage] = useState('')
+  const [workflow, setWorkflow] = useState(null)
+  const { refreshNotifications } = useOutletContext()
   const [outcome, setOutcome] = useState('')
   const [timeToOutcome, setTimeToOutcome] = useState(null)
   const [draft, setDraft] = useState(null)
@@ -271,11 +273,13 @@ export default function Voice() {
           case 'draft_ready': setDraftReady(true); break
           case 'submitted':
             setDraft(null); setEditing(false); setSubmitted(message)
+            refreshNotifications()
             if (message.kind === 'work_order') {
               setOutcome('work-order-raised')
               if (session.startedAt != null) setTimeToOutcome(Math.round(performance.now() - session.startedAt))
             }
             break
+          case 'workflow': setWorkflow(message); break
           case 'usage': setUsage(message.usage); break
           case 'knowledge_saved': setKnowledgeSaved(true); break
         }
@@ -420,29 +424,43 @@ export default function Voice() {
         </> : <p className="text-sm text-slate-400">Sources appear after a knowledge search.</p>}
       </section>
     </div>
+    {workflow && <Link className="btn-ghost" to={workflow.action === 'inbox'
+      ? `/notifications?${new URLSearchParams(workflow.filters || {})}` : '/tickets/mine'}>
+      {workflow.action === 'inbox' ? 'Open notifications' : 'Open my tickets'}
+    </Link>}
     {draft && <section className="card space-y-3 p-5">
-      <h2 className="font-medium text-white">{draft.kind === 'fault_log' ? 'Fault log draft' : 'Work order draft'}</h2>
+      <h2 className="font-medium text-white">{draft.kind === 'ticket' ? 'Support ticket draft' :
+        draft.kind === 'fault_log' ? 'Fault log draft' : 'Work order draft'}</h2>
       {editing ? <form className="space-y-3" onSubmit={event => { event.preventDefault(); draftAction('edit', { details }) }}>
-        <label className="block">Machine<input required maxLength={120} className="input" value={details.machine} onChange={event => setDetails({ ...details, machine: event.target.value })} /></label>
-        <label className="block">Fault<textarea required maxLength={1000} className="input" value={details.fault} onChange={event => setDetails({ ...details, fault: event.target.value })} /></label>
+        {draft.kind === 'ticket' ? <>
+          <label className="block">Subject<input required maxLength={160} className="input" value={details.subject} onChange={event => setDetails({ ...details, subject: event.target.value })} /></label>
+          <label className="block">Description<textarea required maxLength={2000} className="input" value={details.description} onChange={event => setDetails({ ...details, description: event.target.value })} /></label>
+        </> : <>
+          <label className="block">Machine<input required maxLength={120} className="input" value={details.machine} onChange={event => setDetails({ ...details, machine: event.target.value })} /></label>
+          <label className="block">Fault<textarea required maxLength={1000} className="input" value={details.fault} onChange={event => setDetails({ ...details, fault: event.target.value })} /></label>
+        </>}
         <label className="block">Priority<select className="input" value={details.priority} onChange={event => setDetails({ ...details, priority: event.target.value })}>
           <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
         </select></label>
         <button className="btn-primary" type="submit">Save edits</button>
         <button className="btn-ghost" type="button" onClick={() => setEditing(false)}>Back</button>
       </form> : <>
-        <p className="text-slate-300">{draft.machine} · {draft.priority} priority · {draft.fault}</p>
+        <p className="text-slate-300">{draft.subject || draft.machine} · {draft.priority} priority · {draft.description || draft.fault}</p>
         <div className="flex gap-2">
           <button className="btn-primary" disabled={!draftReady} onClick={() => draftAction('confirm')}>Confirm</button>
           <button className="btn-ghost" onClick={() => {
-            const { machine, fault, priority, kind } = draft
-            setDetails({ machine, fault, priority, kind }); setEditing(true)
+            const { draft_token, ...fields } = draft
+            setDetails(fields); setEditing(true)
           }}>Edit</button>
           <button className="btn-ghost" onClick={() => draftAction('cancel')}>Cancel</button>
         </div>
       </>}
     </section>}
-    {submitted && <p role="status" className="text-emerald-300">Saved mock {submitted.kind === 'fault_log' ? 'fault log' : 'work order'} {submitted.order_id}</p>}
+    {submitted?.kind === 'ticket' && <p role="status" className="text-emerald-300">
+      Ticket assigned to {submitted.assignee_name}.{' '}
+      <Link className="underline" to={`/tickets/${submitted.ticket_id}`}>Open ticket</Link>
+    </p>}
+    {submitted && submitted.kind !== 'ticket' && <p role="status" className="text-emerald-300">Saved mock {submitted.kind === 'fault_log' ? 'fault log' : 'work order'} {submitted.order_id}</p>}
     {knowledgeSaved && <p role="status" className="text-emerald-300">Technician’s fix is awaiting admin review.</p>}
     {turns.length > 0 && <details className="card space-y-3 p-5">
       <summary className="font-medium">Pilot metrics</summary>

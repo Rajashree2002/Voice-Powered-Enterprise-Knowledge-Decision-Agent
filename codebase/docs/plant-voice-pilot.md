@@ -4,7 +4,7 @@
 
 Open **Start Voice** from Home or use the microphone in **Voice Copilot**. The browser must run on localhost or HTTPS. Gemini Live follows the operator's spoken language. After four seconds of initial silence it asks how it can help, in English. **End voice** releases the microphone. In hands-free mode, speak to interrupt playback.
 
-Voice requires an administrator or a user with the `PLANT` role. It searches manufacturing RAG first, gives labeled general manufacturing guidance when it finds no usable evidence, and declines unrelated questions. The Evidence panel links to sources and displays cited PDF pages with images or diagrams. Set `VOICE_OLLAMA_MODEL` to an installed Ollama model for voice knowledge routing and retrieval.
+Voice requires an administrator or a user with the `PLANT` role. It searches manufacturing RAG first, gives labeled general manufacturing guidance when it finds no usable evidence, and declines unrelated questions. The Evidence panel links to sources and displays cited PDF pages with images or diagrams. Voice knowledge routing and text generation use the configured Gemini text model.
 
 The transcript is visible during the live session and clears when the session ends. The server stores operator audio, Copilot audio, and the timestamped transcript under `data/voice_sessions` by default. Set `VOICE_SESSIONS_DIR` to change the server directory.
 

@@ -108,6 +108,7 @@ class VoiceTurnTests(IsolatedAsyncioTestCase):
     async def test_work_order_tool_needs_read_back_and_a_new_confirmation(self):
         session = VoiceSession(SimpleNamespace(send_json=AsyncMock()), None, "test")
         session.confirm = AsyncMock(return_value={"order_id": "demo"})
+        session.pending = {"kind": "work_order"}
         with patch("api.voice.get_current_user", new=AsyncMock(return_value=operator())):
             session.transcript = "yes"
             self.assertIn("error", await session.call("submit_order", {}))

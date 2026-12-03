@@ -130,6 +130,7 @@ def list_tasks(
     status: Literal["all", "open", "overdue", "pending", "completed", "cancelled"] = "open",
     page: int = Query(default=1, ge=1, le=100000),
     assignee: UUID | None = None,
+    task: UUID | None = None,
     user: CurrentUser = Depends(maintenance_user),
 ):
     planner = can_schedule(user)
@@ -149,10 +150,11 @@ def list_tasks(
                 ORDER BY (r.status = 'pending') DESC, r.requested_at DESC, r.request_id DESC LIMIT 1
             ) review ON TRUE
             WHERE ({FILTERS[status]}) AND {predicate}
+              AND (CAST(:task AS UUID) IS NULL OR t.task_id = :task)
               AND (CAST(:assignee AS UUID) IS NULL OR t.assigned_to = :assignee)
             ORDER BY t.due_date {"DESC" if status in {"completed", "cancelled"} else "ASC"}, t.task_id
             LIMIT :limit OFFSET :offset
-        """), {**params, "assignee": assignee if planner else None, "viewer": user.user_id, "planner": planner,
+        """), {**params, "task": task, "assignee": assignee if planner else None, "viewer": user.user_id, "planner": planner,
                "limit": PAGE_SIZE + 1, "offset": (page - 1) * PAGE_SIZE}).mappings().all()
     return {"tasks": rows[:PAGE_SIZE], "has_more": len(rows) > PAGE_SIZE, "can_schedule": planner,
             "scope": maintenance_scope(user), "review_department": user.department.strip() if can_review(user) else None,

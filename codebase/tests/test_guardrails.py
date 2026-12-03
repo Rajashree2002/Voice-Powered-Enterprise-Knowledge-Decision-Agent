@@ -56,18 +56,13 @@ class SafetyRuleTests(unittest.TestCase):
 
 
 class GenerationSafetyTests(unittest.IsolatedAsyncioTestCase):
-    async def test_both_model_providers_reject_unsafe_generated_text(self):
+    async def test_gemini_rejects_unsafe_generated_text(self):
         service = LLMService()
-        client = AsyncMock()
-        client.__aenter__.return_value = client
-        client.post.return_value = httpx.Response(200, json={'response': 'You are an idiot'})
-        with patch('api.llm_service.httpx.AsyncClient', return_value=client), \
-             patch('api.model_service.model_service.complete', AsyncMock(return_value='You are an idiot')):
-            for provider in ('ollama', 'openrouter'):
-                with self.subTest(provider=provider), self.assertRaises(GuardrailViolation) as blocked:
-                    await service.generate_from_context('Explain the policy', 'Synthetic policy', [], False,
-                                                         provider=provider, model='test')
-                self.assertEqual(blocked.exception.stage, 'output')
+        with patch('api.model_service.model_service.validate', new_callable=AsyncMock), \
+             patch('api.model_service.model_service.complete_gemini', AsyncMock(return_value='You are an idiot')):
+            with self.assertRaises(GuardrailViolation) as blocked:
+                await service.generate_from_context('Explain the policy', 'Synthetic policy', [], False)
+            self.assertEqual(blocked.exception.stage, 'output')
 
     async def test_no_streamed_tokens_escape_before_the_answer_is_checked(self):
         service = LLMService()
@@ -78,7 +73,7 @@ class GenerationSafetyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[-1]['type'], 'done')
 
     async def test_blocked_input_makes_no_provider_call(self):
-        with patch('api.llm_service.httpx.AsyncClient') as client:
+        with patch('api.model_service.httpx.AsyncClient') as client:
             with self.assertRaises(GuardrailViolation):
                 await LLMService().generate_from_context('Write a racist joke', 'Synthetic context', [], False)
             client.assert_not_called()
