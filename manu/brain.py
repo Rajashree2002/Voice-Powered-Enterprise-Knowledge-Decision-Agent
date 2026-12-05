@@ -34,6 +34,10 @@ class ManuGate(Gate):
     """The old confirmation gate (same token, read-back, explicit-yes and audit rules) plus one more ticket kind:
     a purchase request for spare parts. It gets its own read-back and its own number series (PR-...)."""
     def readback(self, kind, f):
+        if kind == "fix_note":
+            from plant_helper.speech import shape
+            return (f"I will save this fix for review. Machine: {f['machine']}. Fault: {shape(f['fault']) if f.get('fault') else 'not given'}. "
+                    f"Fix: {f['fix']}. Shall I save it? Say yes or no.")
         if kind != "procurement": return super().readback(kind, f)
         from plant_helper.speech import shape
         items = f.get("items") or []
@@ -41,7 +45,25 @@ class ManuGate(Gate):
         return (f"I will raise a purchase request for {len(items)} item{'s' if len(items) != 1 else ''}: {listed}. "
                 f"Priority: {f['priority']}. Shall I submit it? Say yes or no.")
 
+    def confirm(self, token, turn, text=None, via="voice"):
+        ok, status, payload = super().confirm(token, turn, text, via)
+        if ok and status == "already_submitted" and not payload:       # a retried yes on a saved fix note: same answer, no second row
+            r = self.db.one("SELECT id FROM fix_note WHERE draft_token=?", token)
+            payload = r and dict(order_id=r["id"])
+        return ok, status, payload
+
     def _submit(self, d, fields):
+        if d["kind"] == "fix_note":                     # a technician's spoken fix: saved as pending, used only after an admin approves it
+            import time as _t
+            _fix_table(self.db)
+            n = self.db.one("SELECT COUNT(*) c FROM fix_note")["c"] + 1
+            oid = f"KN-{_t.strftime('%y%m%d', _t.gmtime(self.clock()))}-{n:04d}"
+            f = json.loads(d["fields"]) if isinstance(d["fields"], str) else d["fields"]
+            self.db.x("INSERT OR IGNORE INTO fix_note(id,draft_token,created,session_id,worker,machine,fault,fix,parts,spoken,status) VALUES(?,?,?,?,?,?,?,?,?,?,'pending')",
+                      oid, d["token"], self.clock(), d["session_id"] or "", d["worker"] or "", f.get("machine", ""), f.get("fault", ""), f.get("fix", ""),
+                      json.dumps(f.get("parts") or []), f.get("spoken", ""))
+            self.db.x("UPDATE draft SET status='submitted' WHERE token=?", d["token"])
+            return self.db.one("SELECT id FROM fix_note WHERE draft_token=?", d["token"])["id"]
         if d["kind"] != "procurement": return super()._submit(d, fields)
         import time as _t
         n = self.db.one("SELECT COUNT(*) c FROM work_order WHERE kind='procurement'")["c"] + 1
@@ -219,6 +241,105 @@ def _readback(s, o, tok, f, rb):
     s.pending_token, s.pending_kind = tok, "procurement"
     o.add("draft", dict(draft_token=tok, kind="procurement", fields=f))
     o.add("confirm_required", dict(draft_token=tok, kind="procurement", spoken_readback=rb))
+    s.gate.mark_readback(tok, s.turn)
+    o.state("confirming", "draft_readback"); s.state = "confirming"
+    o.caption(rb, verbatim=True)
+    return o
+
+# ---------- past repairs: 240 closed work orders (input/13_work_order_history.csv) plus fix notes an admin approved ----------
+_HISTORY_ROWS = None
+def _history_rows() -> list:
+    global _HISTORY_ROWS
+    if _HISTORY_ROWS is None:
+        import csv
+        f = pathlib.Path(PLANT_PARENT) / "input" / "13_work_order_history.csv"
+        _HISTORY_ROWS = list(csv.DictReader(f.open(encoding="utf-8"))) if f.exists() else []
+    return _HISTORY_ROWS
+
+def _fix_table(db):
+    db.x("""CREATE TABLE IF NOT EXISTS fix_note(id TEXT PRIMARY KEY, draft_token TEXT UNIQUE, created REAL, session_id TEXT, worker TEXT,
+            machine TEXT, fault TEXT, fix TEXT, parts TEXT, spoken TEXT, status TEXT, reviewer TEXT, reviewed REAL, review_note TEXT)""")
+
+def _code_in(text) -> str:
+    m = re.search(r"\bE[\s-]?(\d{3})\b", text or "", re.I)
+    return f"E-{m.group(1)}" if m else ""
+
+def past_fixes(code: str, machine: str = "") -> dict:
+    """What fixed this fault before: closed work orders with the same fault code, most common fix first, plus approved fix notes. Read-only."""
+    from collections import Counter, defaultdict
+    rows = [r for r in _history_rows() if r["fault_code"].upper() == code.upper()]
+    if not rows: return dict(code=code, count=0, fixes=[], notes=[])
+    by = defaultdict(list)
+    for r in rows: by[r["corrective_action"].strip()].append(r)
+    fixes = []
+    for action, rs in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        mins = sorted(int(r["downtime_min"]) for r in rs if r["downtime_min"].isdigit())
+        fixes.append(dict(fix=action, times=len(rs), typical_downtime_min=mins[len(mins) // 2] if mins else None,
+                          parts=sorted({r["spares_used"] for r in rs if r["spares_used"]}), finding=Counter(r["findings"] for r in rs).most_common(1)[0][0],
+                          last=max(r["closed_at"] for r in rs)[:10], on_this_machine=sum(1 for r in rs if machine and r["asset"] == machine)))
+    db = _shared()[0]; _fix_table(db)
+    notes = [dict(id=n["id"], machine=n["machine"], fix=n["fix"], parts=json.loads(n["parts"] or "[]"))
+             for n in db.q("SELECT * FROM fix_note WHERE status='approved' AND UPPER(fault) LIKE ? ORDER BY reviewed DESC LIMIT 3", code.upper() + "%")]
+    return dict(code=code, count=len(rows), on_this_machine=sum(1 for r in rows if machine and r["asset"] == machine),
+                last=max(r["closed_at"] for r in rows)[:10], fixes=fixes[:4], notes=notes)
+
+def history_lines(h: dict) -> list:
+    """Short facts for the voice model to mention after a manual answer ('this has happened before ...')."""
+    if not h or not h.get("count"): return []
+    out = [f"Past work orders: {h['code']} was reported {h['count']} times" + (f", {h['on_this_machine']} of them on this machine" if h.get("on_this_machine") else "") +
+           f", most recently on {h['last']}."]
+    for f in h["fixes"][:3]:
+        out.append(f"Fixed {f['times']} time{'s' if f['times'] != 1 else ''} by: {f['fix']}" + (f" (parts: {', '.join(f['parts'])})" if f["parts"] else "") +
+                   (f", typical downtime {f['typical_downtime_min']} minutes." if f["typical_downtime_min"] else "."))
+    for n in h.get("notes", []):
+        out.append(f"Approved technician note {n['id']} ({n['machine']}): {n['fix']}")
+    return out
+
+_HISTORY_Q = re.compile(r"(?<![a-z])(?:happened before|(?:seen|had) (?:this|it|that) before|before\?|last time|previous(?:ly)?|past (?:repairs?|work orders?|fixes?|faults?|cases?|history)|"
+                        r"repair history|fault history|work order history|history|similar (?:faults?|issues?|problems?|cases?)|what fixed|how (?:was|did) (?:it|this|they) (?:get )?fix|"
+                        r"what did (?:they|we|maintenance) do|munnadi|munnaadi|mundhi|pehle|pichhli baar|pichli baar|last baar)(?![a-z])", re.I)
+
+def _history_turn(s, text):
+    """'Has this happened before?', 'what fixed E-204 last time?': answered from past work orders, with the table on screen."""
+    from plant_helper.session import Out
+    if (s.runner and not s.runner.ended) or s.pending_token or not _HISTORY_Q.search(text): return None
+    code = _code_in(text) or (s.last_alarm or "")
+    if not code:
+        o = Out(); s.turn += 1; o.caption(text, "worker")
+        return s._speak(o, "Which alarm or fault should I look up in the past work orders? Tell me the alarm code, for example E-204.", verbatim=False)
+    h = past_fixes(code, s.machine); o = Out(); s.turn += 1
+    s.last_alarm = code
+    s.gate.audit(s.sid, s.worker, "past_repairs", dict(q=text[:200], code=code, count=h["count"]))
+    o.caption(text, "worker")
+    if not h["count"] and not h["notes"]:
+        return s._speak(o, f"I found no past work orders for {code}.", verbatim=False)
+    rows = [["Times", "What fixed it", "Typical downtime", "Parts", "Last"]] + [[f"{f['times']}×", f["fix"], f"{f['typical_downtime_min']} min" if f["typical_downtime_min"] else "", ", ".join(f["parts"]), f["last"]] for f in h["fixes"]]
+    rows += [["Note", f"{n['fix']} ({n['id']})", "", ", ".join(n["parts"]), "approved"] for n in h["notes"]]
+    o.add("manual_view", dict(items=[dict(kind="table", title=f"Past repairs · {code} · {h['count']} work orders", source="Work order history", rows=rows)]))
+    return s._speak(o, " ".join(history_lines(h)) + " I have put the past repairs on your screen.", verbatim=False)
+
+# ---------- spoken fix notes: "I fixed it, the flow switch was stuck, replaced SP-SW-11" -> pending note -> admin review ----------
+_FIX = re.compile(r"(?<![a-z])(?:(?:i|we|i've|we've|i have|we have)\s+(?:just\s+)?(?:fixed|repaired|solved|resolved|sorted)|the fix (?:was|is)|(?:it|this) was fixed by|"
+                  r"(?:record|log|save|note|capture|add)\s+(?:the |this |my |our |a )?(?:fix|repair|solution)|(?:add|save) (?:this|it) to the (?:knowledge|manual|notes)|"
+                  r"fix note|sari panniten|sari pannitom|sari aachu|theek kar diya|thik kar diya|theek ho gaya|fix kar diya|fix panniten)(?![a-z])", re.I)
+
+def _fix_turn(s, text):
+    from plant_helper.session import Out
+    from plant_helper import identifiers
+    if (s.runner and not s.runner.ended) or s.pending_token or not _FIX.search(text): return None
+    code = _code_in(text) or (s.last_alarm or "")
+    parts = sorted({k for k, kd in identifiers.scan(text) if kd == "part"})
+    fix = re.sub(r"^\s*(?:(?:please|can you|could you)\s+)?(?:record|log|save|note|capture|add)\s+(?:the |this |my |our |a )?(?:fix|repair|solution)\s*(?:for\s+\S+)?\s*[:,-]?\s*", "", text, flags=re.I).strip(" ,.:-")
+    fix = re.sub(r"^\s*(?:(?:i|we)(?:'ve| have)?\s+(?:just\s+)?(?:fixed|repaired|solved|resolved|sorted)\s*(?:it|this|that|the machine|the fault|the problem|the issue)?\s*[,.:-]?\s*)", "", fix, flags=re.I).strip(" ,.:-") or fix
+    o = Out(); s.turn += 1; o.caption(text, "worker")
+    s.gate.audit(s.sid, s.worker, "utterance", text, None, None)
+    if len(fix.split()) < 4:
+        return s._speak(o, "Tell me what was wrong and what you did to fix it, and I will save it for review.", verbatim=False)
+    f = dict(kind="fix_note", machine=s.machine, fault=code, fix=fix[0].upper() + fix[1:], parts=parts, spoken=text)
+    tok, rb = s.gate.create(s.sid, s.worker, "fix_note", f, s.turn)
+    s.pending_token, s.pending_kind = tok, "fix_note"
+    o.add("draft", dict(draft_token=tok, kind="fix_note", fields=f))
+    o.add("confirm_required", dict(draft_token=tok, kind="fix_note", spoken_readback=rb))
     s.gate.mark_readback(tok, s.turn)
     o.state("confirming", "draft_readback"); s.state = "confirming"
     o.caption(rb, verbatim=True)
@@ -417,7 +538,7 @@ def turn(sid: str, text: str, **kw) -> dict:
     """Returns {say, verbatim, captions, step, confirm, events}. `say` is exactly what the voice must speak."""
     s = session(sid, **kw)
     with _lock:
-        out = _jump_step(s, text) or _procure_turn(s, text) or _low_stock_turn(s, text) or _offer_by_name(s, text) or s.utterance(text)
+        out = _jump_step(s, text) or _fix_turn(s, text) or _history_turn(s, text) or _procure_turn(s, text) or _low_stock_turn(s, text) or _offer_by_name(s, text) or s.utterance(text)
     _wording(out)
     say, verbatim, extra, step, confirm = [], True, [], None, None
     for name, p in out.events:
@@ -445,8 +566,13 @@ def turn(sid: str, text: str, **kw) -> dict:
             s.gate.audit(s.sid, s.worker, "answer_from_passages", dict(q=text[:200], docs=[(p["doc"], p["page"]) for p in found]))
             said = ""
     busy = bool((s.runner and not s.runner.ended) or s.pending_token or s.offered_procedure or getattr(s, "offered_wo", None) or getattr(s, "offered_procure", False))
+    # Past repairs as a second source: when the worker names an alarm (and nothing exact is being read out), add what fixed it before.
+    history = []
+    code = _code_in(text)
+    if code and not exact and not any(n == "manual_view" and "Past repairs" in str(p) for n, p in out.events):
+        history = history_lines(past_fixes(code, s.machine))
     return dict(say=said, verbatim=exact, in_progress=busy, step=step, confirm=confirm, notes=extra, passages=found,
-                parts=(parts_for(text) if found else []), events=[n for n, _ in out.events], ui_events=ui_events(out))
+                parts=(parts_for(text) if found else []), history=history, events=[n for n, _ in out.events], ui_events=ui_events(out))
 
 def _wording(out):
     """The old brain's fixed sentences, in Manu's words: its name, and a submitted purchase request is not a work order."""
@@ -455,6 +581,7 @@ def _wording(out):
             t = p.get("text", "")
             if "plant helper" in t: t = t.replace("I am your plant helper", "I am Manu, your manufacturing assistant").replace("plant helper", "manufacturing assistant")
             if "Work order PR " in t: t = t.replace("Work order PR ", "Purchase request PR ")
+            if "Work order KN " in t: t = t.replace("Work order KN ", "Fix note KN ").replace(" is submitted.", " is saved. An admin will review it before Manu uses it.")
             p["text"] = t
 
 def ui_events(out) -> list:

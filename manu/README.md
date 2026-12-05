@@ -19,6 +19,9 @@ Built for the Build with Gemini hackathon. Gemini Live is the ears and mouth. A 
   - Fault tickets (`WO-…`) for something wrong with a machine.
   - Purchase requests (`PR-…`) for spare parts.
   - Both are read back and shown on a card, then raised only after a "yes".
+- **Past repairs:** name an alarm and Manu adds what fixed it before (from 240 closed work orders) in a table: times, fix, typical downtime, parts.
+- **Fix notes:** a technician says "I fixed it by…". Manu reads it back and saves it as `KN-…`. It is used in answers only after an admin approves it in the console.
+- **Latency chip** on the worker screen (time to first reply, lookup time), and a **Pilot metrics** page in the console (language, outcome, time taken, tokens, cost per resolved query; CSV and JSON export). Set `LIVE_PRICE_IN_PER_M` and `LIVE_PRICE_OUT_PER_M` in `.env` to see a cost.
 - **Transcript** drawer, **End** button, and a first-visit **intro**.
 - **Admin console** with a live view of conversations and the audit log.
 - Works on desktop and phone screens.
@@ -66,6 +69,20 @@ Gemini's tools are `ask_plant`, `search_manuals`, `show_manual` and `end_convers
 | `input/` | Source spares and work-order CSVs |
 | `design/manu-intro/` | Design reference for the intro animation |
 | `step1..4_*.py`, `web/` | Early test layers, kept for reference |
+
+## Deploy to Google Cloud Run
+
+Live: https://manu-550888351592.asia-south1.run.app (worker app at `/ui/`, access code required; console at `/console/`). Project `corei4-bwg-hackathon`, region `asia-south1`.
+
+```powershell
+gcloud auth login
+powershell -ExecutionPolicy Bypass -File deploy\cloudrun\deploy.ps1 -Project corei4-bwg-hackathon
+```
+
+- One container (`deploy/cloudrun/Dockerfile`, entry `cloud_run.py`) serves the worker app and the console on one port, sharing `plant_data/plant.db`.
+- Keys come from `.env` and are passed as Cloud Run settings; they are never copied into the image.
+- One instance, kept warm: tickets and metrics survive idle time but reset on each new deploy.
+- The Gemini key must allow the Gemini API (`generativelanguage.googleapis.com`).
 
 ## Safety rules
 

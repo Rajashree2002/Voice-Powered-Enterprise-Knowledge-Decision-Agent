@@ -12,6 +12,38 @@ export function createBridge({ apply, base, machine, foot }) {
             heard: "", workerLine: "", agentLine: "", firstAudio: false, calls: 0, settle: "listening", pendingConfirm: null,
             idle: null, live: false, starting: null };
   const ui = ev => apply(ev, base, null);
+
+  // ---- measurements: per-turn latency on screen, and a session record the server keeps for the metrics export ----
+  // Speech end = the last word Gemini transcribed; first audio = the first reply sound. Lookup = time spent in our plant server.
+  const M = { sid: "", started: Date.now(), turns: [], outcomes: [], tokens: { prompt: 0, response: 0, total: 0 }, turn: null };
+  const newTurn = () => ({ at: Date.now(), heard: "", lang: "", firstAudioMs: null, lookupMs: 0, tools: [], typed: false });
+  function lang(t) {
+    if (/[஀-௿]/.test(t)) return /[a-z]{3,}/i.test(t) ? "Tamil + English" : "Tamil";
+    if (/[ऀ-ॿ]/.test(t)) return /[a-z]{3,}/i.test(t) ? "Hindi + English" : "Hindi";
+    const w = t.toLowerCase();
+    if (/\b(varudhu|varuthu|aagala|aagudhu|podunga|pannunga|panniten|enna|illa|irukku|aama|sari|machine-la|alarm-u|seri|konjam|vandhu|theriyala)\b/.test(w)) return "Tanglish";
+    if (/\b(hai|nahi|nahin|kya|karo|kar|raha|rahi|chal|ho gaya|kaise|kyun|abhi|theek|thik|bhai|wala|mein|ka|ki)\b/.test(w)) return "Hinglish";
+    return t.trim() ? "English" : "";
+  }
+  async function timed(path, body, name) {
+    const t0 = performance.now();
+    try { return await post(base, path, body); }
+    finally { if (M.turn) { M.turn.lookupMs += Math.round(performance.now() - t0); M.turn.tools.push(name); } }
+  }
+  function outcome(kind, detail) { M.outcomes.push({ at: Date.now(), kind, detail, afterMs: Date.now() - M.started }); report(); }
+  let reportTimer = null;
+  function report(now) {
+    clearTimeout(reportTimer);
+    const send = () => { const sidNow = sessionStorage.getItem("manu_sid") || (S.cfg && S.cfg.sid) || ""; if (!sidNow || !M.turns.length) return;
+      const body = JSON.stringify({ sid: sidNow, started: M.started, ended: Date.now(), machine, turns: M.turns, outcomes: M.outcomes, tokens: M.tokens });
+      try { fetch(base + "/metrics", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {}); } catch {} };
+    if (now) send(); else reportTimer = setTimeout(send, 1500);
+  }
+  function closeTurn() {
+    const t = M.turn; M.turn = null; if (!t || (!t.heard.trim() && !t.tools.length)) return;
+    t.heard = t.heard.trim().slice(0, 300); t.lang = lang(t.heard); M.turns.push(t);
+    ui({ type: "latency", firstAudioMs: t.firstAudioMs, lookupMs: t.lookupMs, typed: t.typed }); report();
+  }
   const state = st => ui({ type: "state", state: st });
   const closeViewSoon = ms => { clearTimeout(S.viewTimer); S.viewTimer = setTimeout(() => { if (S.viewShown && !S.busy) { S.viewShown = false; ui({ type: "manual_close" }); } }, ms); };
   const touch = () => { clearTimeout(S.idle); S.idle = setTimeout(() => { if (S.settle !== "confirming") stop(); }, IDLE_MS); };
@@ -34,7 +66,9 @@ export function createBridge({ apply, base, machine, foot }) {
       if (e.type === "caption") continue;
       if (e.type === "figure") S.keepFigure = !!e.figure_id;
       if (e.type === "confirm_required") S.pendingConfirm = e;
-      if (e.type === "action_result") { S.pendingConfirm = null; S.settle = "listening"; }
+      if (e.type === "action_result") { S.pendingConfirm = null; S.settle = "listening";
+        if (e.id) outcome(String(e.id).startsWith("PR-") ? "purchase_request" : String(e.id).startsWith("KN-") ? "fix_note" : "ticket", e.id); }
+      if (e.type === "manual_view" || (e.type === "figure" && e.figure_id)) outcome("shown_on_screen", e.type === "figure" ? (e.caption || "") : ((e.items || [])[0] || {}).title || "");
       if (e.type === "manual_view") { S.keepFigure = true; S.viewShown = true; clearTimeout(S.viewTimer); }   // e.g. the spares-below-minimum table
       ui(e);
     }
@@ -44,6 +78,7 @@ export function createBridge({ apply, base, machine, foot }) {
     ui({ type: "manual_close" }); S.keepFigure = false; S.pendingConfirm = null; S.busy = false;
     const sidNow = sessionStorage.getItem("manu_sid") || (S.cfg && S.cfg.sid) || "";
     post(base, "/event", { sid: sidNow, type: "end", machine }).catch(() => {});
+    outcome("ended", ""); report(true);
     stop();                                              // closes the microphone and the Gemini session, then the orb rests
   }
   function settleNow() {
@@ -68,14 +103,14 @@ export function createBridge({ apply, base, machine, foot }) {
       }
       if (fc.name === "show_manual") {                       // read-only: put a table / figure / page on the screen
         try {
-          const j = await post(base, "/show", { sid: (S.cfg && S.cfg.sid) || "", query: (fc.args && fc.args.query) || "", want: (fc.args && fc.args.want) || "" });
+          const j = await timed("/show", { sid: (S.cfg && S.cfg.sid) || "", query: (fc.args && fc.args.query) || "", want: (fc.args && fc.args.want) || "" }, "show_manual");
           if (j.items && j.items.length) { S.keepFigure = true; S.viewShown = true; clearTimeout(S.viewTimer); ui({ type: "manual_view", items: j.items }); }
           out.push({ id: fc.id, name: fc.name, response: { found: j.found, on_screen: (j.items || []).map(i => i.kind + ": " + i.title), note: j.found ? "It is now on the worker's screen." : "Nothing matching exists in the manuals; do not claim anything is on screen." } });
         } catch { out.push({ id: fc.id, name: fc.name, response: { found: false, error: "display unavailable" } }); }
         continue;
       }
       if (fc.name === "search_manuals") {
-        try { const j = await post(base, "/search", { query: (fc.args && fc.args.query) || "" }); out.push({ id: fc.id, name: fc.name, response: { passages: j.passages || [], parts: j.parts || [] } }); }
+        try { const j = await timed("/search", { query: (fc.args && fc.args.query) || "", machine }, "search_manuals"); out.push({ id: fc.id, name: fc.name, response: { passages: j.passages || [], parts: j.parts || [], history: j.history || [] } }); }
         catch { out.push({ id: fc.id, name: fc.name, response: { passages: [], error: "search unavailable" } }); }
         continue;
       }
@@ -88,11 +123,12 @@ export function createBridge({ apply, base, machine, foot }) {
       }
       const spoken = S.heard.trim(); S.heard = "";
       try {
-        const j = await post(base, "/turn", { sid: S.cfg.sid, text, english: (fc.args && fc.args.english) || "", heard: spoken, machine });
+        const j = await timed("/turn", { sid: S.cfg.sid, text, english: (fc.args && fc.args.english) || "", heard: spoken, machine }, "ask_plant");
         brainEvents(j.ui_events); S.busy = !!j.in_progress; if (S.viewShown && !S.busy) closeViewSoon(8000);
         if (j.confirm) S.pendingConfirm = S.pendingConfirm || { type: "confirm_required", ...j.confirm };
         else if (!(j.ui_events || []).some(e => e.type === "confirm_required")) S.pendingConfirm = null;
-        out.push({ id: fc.id, name: fc.name, response: { say: j.say, verbatim: j.verbatim, in_progress: j.in_progress, passages: j.passages || [], parts: j.parts || [] } });
+        out.push({ id: fc.id, name: fc.name, response: { say: j.say, verbatim: j.verbatim, in_progress: j.in_progress, passages: j.passages || [], parts: j.parts || [], history: j.history || [] } });
+        if ((j.passages || []).length || (j.say || "").trim()) outcome("answered", (j.passages || []).map(p => p.doc + " p" + p.page).slice(0, 3).join(", "));
       } catch (e) {
         out.push({ id: fc.id, name: fc.name, response: { say: "I cannot reach the plant system right now. Please try again.", verbatim: true } });
       }
@@ -102,21 +138,26 @@ export function createBridge({ apply, base, machine, foot }) {
 
   function onMsg(m) {
     if (m.setupComplete) { S.live = true; state(S.settle === "confirming" ? "confirming" : "listening"); touch(); return; }
+    if (m.usageMetadata) { const u = m.usageMetadata; M.tokens.prompt += u.promptTokenCount || 0; M.tokens.response += u.responseTokenCount || 0; M.tokens.total += u.totalTokenCount || 0; }
     if (m.toolCall) { onToolCall(m.toolCall); return; }
     const sc = m.serverContent; if (!sc) return;
     if (sc.interrupted) { stopPlayback(); S.firstAudio = false; }
     if (sc.inputTranscription?.text) {
       if (S.agentLine) { S.agentLine = ""; }
       if (S.viewShown && !S.busy && !S.workerLine) { S.viewShown = false; ui({ type: "manual_close" }); }
+      if (!M.turn) M.turn = newTurn();
+      M.turn.heard += sc.inputTranscription.text; S.speechEnd = performance.now();
       S.heard += sc.inputTranscription.text; S.workerLine += sc.inputTranscription.text;
       caption("worker", S.workerLine, true); if (!S.firstAudio) state("listening"); touch();
     }
     for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data) {
-      if (!S.firstAudio) { S.firstAudio = true; state(speakingState()); }
+      if (!S.firstAudio) { S.firstAudio = true; state(speakingState());
+        if (M.turn && M.turn.firstAudioMs == null && S.speechEnd) M.turn.firstAudioMs = Math.round(performance.now() - S.speechEnd); }
       playPcm(p.inlineData.data);
     }
     if (sc.outputTranscription?.text) { S.workerLine = ""; S.agentLine += sc.outputTranscription.text; caption("agent", S.agentLine, true); }
     if (sc.turnComplete) {
+      closeTurn();
       if (S.agentLine) caption("agent", S.agentLine, false);
       S.agentLine = ""; S.workerLine = ""; S.firstAudio = false;
       const wait = Math.max(0, (S.nextTime - (S.outCtx ? S.outCtx.currentTime : 0)) * 1000);   // let the last audio finish before the orb settles
@@ -185,6 +226,7 @@ export function createBridge({ apply, base, machine, foot }) {
   async function sendText(t) {
     if (!(await start({ mic: false }))) return;
     S.heard = (S.heard + " " + t).trim(); S.workerLine = t; caption("worker", t, false); state("thinking");
+    M.turn = newTurn(); M.turn.heard = t; M.turn.typed = true; S.speechEnd = performance.now();
     S.ws.send(JSON.stringify({ realtimeInput: { text: t } })); touch();
   }
 

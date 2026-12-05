@@ -158,7 +158,7 @@ const when=ts=>new Date(ts*1000).toLocaleString([], {dateStyle:'medium',timeStyl
 const pill=(o)=>({resolved:['ok','Resolved from manual'],work_order:['rev','Work order raised'],escalated:['esc','Escalated'],unanswered:['esc','No source'],idle:['neu','No questions'],
   approved:['ok','Approved'],needs_review:['rev','Needs review'],superseded:['neu','Superseded'],retired:['esc','Retired'],rejected:['esc','Rejected'],uploaded:['neu','Uploaded']}[o]||['neu',o]);
 const P=o=>{const [c,t]=pill(o);return `<span class="st ${c}">${esc(t)}</span>`};
-const NAV=[['live','Live'],['overview','Overview'],['sessions','Sessions'],['procedures','Procedures'],['documents','Documents'],['audit','Audit log'],['people','People']];
+const NAV=[['live','Live'],['overview','Overview'],['sessions','Sessions'],['procedures','Procedures'],['documents','Documents'],['audit','Audit log'],['metrics','Pilot metrics'],['fixnotes','Fix notes'],['people','People']];
 let cur='live';
 function nav(){ $('nav').innerHTML=NAV.filter(([k])=>k!=='people'||can('admin')).map(([k,l])=>`<button data-k="${k}" ${k===cur?'aria-current="true"':''}>${l}</button>`).join('');
   $('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.k)); }
@@ -170,7 +170,7 @@ const AFTER={};
 const LIVE={buf:[],sessions:{},es:null,ok:false,t:null,last:0,poll:null};
 const EVT={utterance:['Worker said','neu'],session_started:['Session started','neu'],procedure_started:['Walkthrough started','ok'],runner_blocked:['Lockout gate waiting','rev'],
   procedure_ended:['Walkthrough ended','ok'],answer_from:['Answered from manuals','ok'],answer_from_passages:['Answered from manuals','ok'],no_source:['No source found','esc'],
-  submitted:['Work order submitted','rev'],conversation_ended:['Conversation ended','neu'],draft_created:['Work order drafted','rev'],confirmed:['Confirmed','ok'],declined:['Declined','neu']};
+  submitted:['Ticket submitted','rev'],past_repairs:['Past repairs looked up','ok'],low_stock_list:['Low-stock list shown','ok'],fix_note_approved:['Fix note approved','ok'],fix_note_rejected:['Fix note rejected','esc'],conversation_ended:['Conversation ended','neu'],draft_created:['Work order drafted','rev'],confirmed:['Confirmed','ok'],declined:['Declined','neu']};
 function shortDetail(e){ let d=e.detail; try{ const j=JSON.parse(d); if(j&&typeof j==='object'){ if(j.docs) return j.docs.map(x=>x.join(' p')).join(', '); if(j.machine) return 'machine '+j.machine; if(j.ref) return j.ref; return Object.entries(j).slice(0,3).map(([k,v])=>k+': '+(typeof v==='object'?JSON.stringify(v):v)).join(' · ') } }catch{} return String(d??'').slice(0,160) }
 function liveIngest(rows){ for(const e of rows){ if(e.id<=LIVE.last) continue; LIVE.last=e.id; if(e.event==='turn_ms') continue; LIVE.buf.push(e); const s=LIVE.sessions[e.session_id]||(LIVE.sessions[e.session_id]={sid:e.session_id,worker:e.worker,machine:'',last:'',state:'idle',ts:0,turns:0});
     s.ts=e.ts; if(e.event==='session_started'){ try{s.machine=JSON.parse(e.detail).machine||''}catch{} } if(e.event==='utterance'){ s.last=e.detail; s.turns++; s.state='talking' }
@@ -222,6 +222,21 @@ const V={
   return `<div class="eyebrow">AUDIT LOG</div><h1>What happened, in order</h1><p class="lead">Append-only. Nothing here can be edited or deleted, by anyone.</p>
   <div class="filters"><input id="evf" placeholder="Filter by event, e.g. submitted" value="${esc(ev)}"></div>
   <div class="card"><table><tr><th>WHEN</th><th>WHO</th><th>EVENT</th><th>DETAIL</th></tr>${rows.map(r=>`<tr><td>${when(r.ts)}</td><td>${esc(r.worker)}</td><td>${esc(r.event)}</td><td style="word-break:break-word">${esc(r.detail)}</td></tr>`).join('')}</table></div>`},
+ async metrics(){const m=await api('/metrics'); const t=(l,v,sub)=>`<div class="tile"><em>${l}</em><b>${esc(v)}</b><span>${esc(sub)}</span></div>`;
+  const ms=x=>x==null?'—':Math.round(x)+' ms', pct=x=>x==null?'—':Math.round(x*100)+'%', usd=x=>x==null?'—':'$'+x.toFixed(x<1?4:2);
+  const lang=Object.entries(m.languages).sort((a,b)=>b[1]-a[1]), outc=Object.entries(m.outcomes).sort((a,b)=>b[1]-a[1]);
+  const bars=(rows)=>rows.length?`<div class="topic">${rows.map(([k,n])=>`<div><div class="r"><b>${esc(k.replace(/_/g,' '))}</b><span>${n}</span></div><div class="t"><i style="width:${n/rows[0][1]*100}%"></i></div></div>`).join('')}</div>`:'<p class="sub">Nothing recorded yet. Metrics appear as people talk to Manu.</p>';
+  return `<div class="eyebrow">PILOT METRICS</div><h1>How it performs</h1><p class="lead">Measured in the worker's browser, on real voice sessions: from the last word spoken to the first sound of the reply.</p>
+  <div class="tiles">${t('FIRST AUDIO, MEDIAN',ms(m.first_audio_ms.p50),'p95 '+ms(m.first_audio_ms.p95)+' · '+m.spoken_turns+' spoken turns')}${t('PLANT LOOKUP, MEDIAN',ms(m.lookup_ms.p50),'our server; p95 '+ms(m.lookup_ms.p95))}
+  ${t('TASK COMPLETION',pct(m.completion_rate),m.resolved_sessions+' of '+m.sessions+' sessions reached an outcome')}${t('TIME TO OUTCOME',m.time_to_outcome_s_p50==null?'—':m.time_to_outcome_s_p50.toFixed(1)+' s','median, from session start')}</div>
+  <div class="tiles">${t('COST PER RESOLVED QUERY',usd(m.cost_per_resolved_usd),m.prices_set?'from Gemini tokens at your prices':'set LIVE_PRICE_IN_PER_M and LIVE_PRICE_OUT_PER_M in .env')}${t('TOTAL COST',usd(m.cost_usd),m.tokens.prompt+' tokens in, '+m.tokens.response+' out')}${t('LANGUAGES',lang.length,lang.map(l=>l[0]).join(', ')||'none yet')}${t('TURNS',m.turns,m.sessions+' sessions')}</div>
+  <div class="grid g23"><div class="card"><h2>Languages spoken</h2>${bars(lang)}</div><div class="card"><h2>Outcomes</h2>${bars(outc)}</div></div>
+  <div class="row" style="margin-top:18px"><a class="btn sm" id="mcsv" href="#">Download CSV</a><a class="btn sm ghost" id="mjson" href="#">Download JSON</a></div>`},
+ async fixnotes(){const rows=await api('/fixnotes');
+  const st=s=>({pending:'<span class="st rev">Waiting for review</span>',approved:'<span class="st ok">Approved</span>',rejected:'<span class="st esc">Rejected</span>'}[s]||esc(s));
+  return `<div class="eyebrow">FIX NOTES</div><h1>Fixes technicians spoke</h1><p class="lead">A technician says how they fixed something and confirms it. It waits here. Manu uses it in answers only after an admin approves it.</p>
+  ${rows.map(n=>{let parts=[];try{parts=JSON.parse(n.parts||'[]')}catch{} return `<div class="pr" data-n="${esc(n.id)}"><div class="h"><div><b>${esc(n.id)} · ${esc(n.fault||'no fault code')} · ${esc(n.machine||'')}</b><small>${when(n.created)} · ${esc(n.worker||'')}${parts.length?' · parts '+esc(parts.join(', ')):''}</small></div>${st(n.status)}</div>
+   ${n.status==='pending'&&can('admin')?`<textarea class="fixtext" rows="3" style="width:100%;margin-top:10px">${esc(n.fix)}</textarea><div class="acts"><button class="btn sm" data-a="fixapprove">Approve</button><button class="btn sm danger" data-a="fixreject">Reject</button></div>`:`<pre class="steps">${esc(n.fix)}</pre>${n.reviewer?`<small>${esc(n.status)} by ${esc(n.reviewer)} · ${when(n.reviewed)}</small>`:''}`}</div>`}).join('')||'<div class="card"><h2>No fix notes yet</h2><p class="sub">Try saying to Manu: “I fixed it, the chiller flow switch was stuck, I replaced SP-SW-11.”</p></div>'}`},
  async people(){const rows=await api('/people');
   return `<div class="eyebrow">PEOPLE</div><h1>Users and roles</h1><div class="card"><table><tr><th>NAME</th><th>ID</th><th>KIND</th><th>ROLE</th><th>WORK AREA</th><th></th></tr>
   ${rows.map(p=>`<tr data-u="${esc(p.user_id)}"><td><b>${esc(p.name)}</b></td><td>${esc(p.user_id)}</td><td>${esc(p.kind)}</td><td>${esc(p.role)}</td><td>${esc(p.work_area||'—')}</td><td class="row">${p.kind==='worker'&&p.active?'<button class="btn sm ghost" data-a="token">Pairing token</button>':''}<button class="btn sm ghost" data-a="${p.active?'off':'on'}">${p.active?'Deactivate':'Activate'}</button></td></tr>`).join('')}</table></div>
@@ -231,7 +246,8 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button[data-a]'); const tr=e.target.closest('tr[data-s]');
   try{
   if(b){ const a=b.dataset.a, pr=b.closest('.pr'), dr=b.closest('tr[data-d]'), ur=b.closest('tr[data-u]');
-    if(pr){ await api(`/procedures/${pr.dataset.p}/${a}`,{method:'POST'}); toast(a==='approve'?'Approved':'Rejected'); go('procedures') }
+    if(a==='fixapprove'||a==='fixreject'){ const card=b.closest('.pr'); const fix=card.querySelector('.fixtext')?.value; await api('/fixnotes/'+card.dataset.n,{method:'POST',json:{action:a==='fixapprove'?'approve':'reject',fix}}); toast(a==='fixapprove'?'Approved: Manu can use it now':'Rejected'); go('fixnotes') }
+    else if(pr){ await api(`/procedures/${pr.dataset.p}/${a}`,{method:'POST'}); toast(a==='approve'?'Approved':'Rejected'); go('procedures') }
     else if(dr){ const d=dr.dataset.d,v=dr.dataset.v;
       if(a==='approve'){ try{await api(`/documents/${d}/${v}/approve`,{method:'POST'});toast('Version approved; the previous one is superseded')}catch(x){ if(/identifier/.test(x.message)&&confirm(x.message+'\n\nApprove anyway?')) {await api(`/documents/${d}/${v}/approve?acknowledge_lost=true`,{method:'POST'});toast('Approved')} else throw x} go('documents') }
       if(a==='retire'&&confirm(`Retire ${d} v${v}? It stops answering workers immediately.`)){ await api(`/documents/${d}/${v}/retire`,{method:'POST'}); toast('Retired'); go('documents') }
@@ -248,6 +264,7 @@ document.addEventListener('submit',async e=>{ if(e.target.id==='pf'){ e.preventD
 document.addEventListener('change',e=>{ if(e.target.id==='pk'){ fillRoles() } });
 function fillRoles(){const k=$('pk'); if(!k)return; $('pr').innerHTML=(k.value==='worker'?['operator','technician']:['viewer','supervisor','admin']).map(r=>`<option>${r}</option>`).join('')}
 AFTER.people=fillRoles;
+AFTER.metrics=()=>{ for(const [id,fmt] of [['mcsv','csv'],['mjson','json']]){ const el=$(id); if(el) el.onclick=async e=>{ e.preventDefault(); try{ const r=await fetch('/console/api/metrics/export?format='+fmt,{headers:{Authorization:'Bearer '+TOKEN}}); if(!r.ok) throw new Error('Download failed'); const u=URL.createObjectURL(await r.blob()); const a=document.createElement('a'); a.href=u; a.download='manu-metrics.'+fmt; a.click(); URL.revokeObjectURL(u) }catch(x){toast(x.message)} } } };
 $('lf').onsubmit=async e=>{e.preventDefault();$('lerr').textContent='';try{const r=await api('/login',{method:'POST',json:{user_id:$('u').value,password:$('p').value}});TOKEN=r.token;sessionStorage.setItem('ct',TOKEN);await boot()}catch(x){$('lerr').textContent=x.message}};
 function signout(){stopLive();TOKEN=null;ME=null;sessionStorage.removeItem('ct');$('app').hidden=true;$('login').hidden=false}
 $('out').onclick=signout;

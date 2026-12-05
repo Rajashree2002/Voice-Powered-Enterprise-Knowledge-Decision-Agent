@@ -66,6 +66,60 @@ def live_since(after: int = 0, token: str = Query("")):
     if not u: raise HTTPException(401, "Sign in required")
     return db.q("SELECT id, ts, session_id, worker, event, detail, procedure_id, step FROM audit WHERE id>? ORDER BY id LIMIT 200", after)
 
+# ---- pilot metrics and spoken fix notes (admin review) ----
+import metrics, brain
+from fastapi import Body
+from fastapi.responses import Response
+
+def _who(token: str, need: str = "viewer"):
+    who = check_token(SECRET, token) if token else None
+    u = who and db.one("SELECT * FROM app_user WHERE user_id=? AND active=1 AND kind='console'", who[0])
+    if not u: raise HTTPException(401, "Sign in required")
+    if need == "admin" and u["role"] != "admin": raise HTTPException(403, "Admin only")
+    return u
+
+def _bearer(request: Request, token: str = "") -> str:
+    h = request.headers.get("Authorization", ""); return h[7:] if h.startswith("Bearer ") else token
+
+@app.get("/console/api/metrics")
+def metrics_summary(request: Request, token: str = Query(""), days: int = 0):
+    _who(_bearer(request, token))
+    import time
+    return metrics.summary(db, time.time() - days * 86400 if days else 0.0)
+
+@app.get("/console/api/metrics/export")
+def metrics_export(request: Request, token: str = Query(""), format: str = "csv", days: int = 0):
+    _who(_bearer(request, token))
+    import time
+    since = time.time() - days * 86400 if days else 0.0
+    if format == "json": return Response(json.dumps(metrics.export_json(db, since), ensure_ascii=False, indent=1), media_type="application/json",
+                                         headers={"Content-Disposition": "attachment; filename=manu-metrics.json"})
+    return Response("﻿" + metrics.export_csv(db, since), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": "attachment; filename=manu-metrics.csv"})
+
+@app.get("/console/api/fixnotes")
+def fixnotes(request: Request, token: str = Query(""), status: str = ""):
+    _who(_bearer(request, token))
+    brain._fix_table(db)
+    q = "SELECT id, created, worker, machine, fault, fix, parts, spoken, status, reviewer, reviewed, review_note FROM fix_note"
+    return db.q(q + (" WHERE status=?" if status else "") + " ORDER BY created DESC LIMIT 200", *([status] if status else []))
+
+@app.post("/console/api/fixnotes/{note_id}")
+def review_fixnote(note_id: str, request: Request, token: str = Query(""), body: dict = Body(...)):
+    u = _who(_bearer(request, token), "admin")
+    action = body.get("action")
+    if action not in ("approve", "reject"): raise HTTPException(400, "action must be approve or reject")
+    brain._fix_table(db)
+    n = db.one("SELECT * FROM fix_note WHERE id=?", note_id)
+    if not n: raise HTTPException(404, "No such fix note")
+    if n["status"] != "pending": raise HTTPException(409, "Already " + n["status"])
+    import time
+    new = "approved" if action == "approve" else "rejected"
+    fix = str(body.get("fix") or n["fix"]).strip()[:600]                       # the admin may tidy the wording before approving
+    db.x("UPDATE fix_note SET status=?, reviewer=?, reviewed=?, review_note=?, fix=? WHERE id=?", new, u["user_id"], time.time(), str(body.get("note") or "")[:300], fix, note_id)
+    db.x("INSERT INTO audit(ts,session_id,worker,event,detail,procedure_id,step) VALUES(?,?,?,?,?,?,?)",
+         time.time(), n["session_id"] or "", u["user_id"], "fix_note_" + new, json.dumps(dict(id=note_id, fault=n["fault"], machine=n["machine"])), None, None)
+    return {"id": note_id, "status": new}
+
 @app.get("/")
 def root(): return RedirectResponse("/console/")
 app.mount("/console", StaticFiles(directory=str(HERE / "console_ui"), html=True), name="console")

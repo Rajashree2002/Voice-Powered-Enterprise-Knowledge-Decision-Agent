@@ -6,6 +6,8 @@
 <title>Manu — your manufacturing assistant</title>
 <meta name="description" content="Manu — your manufacturing assistant">
 <meta name="theme-color" content="#070B08">
+<script>/* decide before the first paint whether the intro plays, so the home screen never flashes before it */
+try{var q=new URLSearchParams(location.search);if(q.has('intro')||(!q.has('nointro')&&!localStorage.getItem('manu_intro_seen')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)){document.documentElement.classList.add('intro-pending');setTimeout(function(){document.documentElement.classList.remove('intro-pending')},10000)}}catch(e){}</script>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23070B08'/%3E%3Cg fill='%238FBE7E'%3E%3Crect x='7' y='12' width='3' height='8' rx='1.5'/%3E%3Crect x='12.5' y='7' width='3' height='18' rx='1.5'/%3E%3Crect x='18' y='10' width='3' height='12' rx='1.5'/%3E%3Crect x='23.5' y='13.5' width='3' height='5' rx='1.5'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -47,6 +49,8 @@
   @media (max-width:400px){ .bar .tx{padding:7px 11px} .bar .chip{display:none} }
   @media (min-width:721px) and (max-width:900px){ .brand .tagline{display:none} }
   .chip{border:1px solid var(--line); border-radius:999px; padding:5px 13px; font-size:12.5px; color:var(--t2); font-weight:500}
+  .chip.lat{font-variant-numeric:tabular-nums; color:var(--t2); border-color:rgba(143,190,126,.3)}
+  .chip.lat.slow{color:#E3B06C; border-color:rgba(227,176,108,.4)}
   .stage{position:relative; width:100%; flex:1; min-height:320px; background:transparent}
   canvas{position:absolute; inset:0; width:100%; height:100%; display:block;
     /* the glow lifts the canvas a shade above the page: fade its edges so no rectangle shows */
@@ -239,6 +243,9 @@
   .intro .ring{position:absolute; border-radius:50%; border:1.5px solid rgba(160,220,140,.7); animation:iring 1.5s 7.77s cubic-bezier(.1,.6,.3,1) both}
   .intro .ring.r2{border-width:1px; border-color:rgba(160,220,140,.4); animation-duration:1.9s; animation-delay:7.95s}
   .intro .skip{position:absolute; top:calc(12px + env(safe-area-inset-top)); right:clamp(12px,3vw,40px); min-height:44px; padding:0 18px; font-size:13px; animation:ifout .5s 9.05s forwards}
+  html.intro-pending .bar, html.intro-pending .say, html.intro-pending .foot, html.intro-pending #talk, html.intro-pending .ctrl, html.intro-pending #c{opacity:0; pointer-events:none}
+  html.intro-pending{overflow:hidden}
+  html:has(body.intro-on), html:has(body.intro-in), body.intro-on, body.intro-in{overflow:hidden}   /* no scrollbar while the intro plays or its pieces slide in */
   body.intro-on .bar, body.intro-on .say, body.intro-on .foot, body.intro-on #talk, body.intro-on .ctrl{opacity:0; pointer-events:none}
   body.intro-in .bar, body.intro-in .say, body.intro-in .foot, body.intro-in #talk, body.intro-in .ctrl{animation:ifin 1.1s ease-out both}
   @keyframes itin{from{-webkit-mask-position:100% 0; mask-position:100% 0; filter:blur(8px); transform:translateX(-10px)}to{-webkit-mask-position:0 0; mask-position:0 0; filter:blur(0); transform:none}}
@@ -255,6 +262,7 @@
     <div class="bar">
       <span class="brand" aria-label="Manu — your manufacturing assistant"><span class="mark" aria-hidden="true"><i style="height:7px"></i><i style="height:14px"></i><i style="height:10px"></i><i style="height:5px"></i></span><b>Manu</b><span class="tagline">your manufacturing assistant</span></span>
       <span class="chip">CNC 2</span>
+      <span class="chip lat" id="lat" hidden title="From the end of your sentence to the first sound of Manu's reply"></span>
       <span class="sp"></span>
       <span class="langs">தமிழ் · हिंदी · English</span>
       <button class="tx" id="btntr" aria-expanded="false" aria-controls="tr">Transcript</button>
@@ -586,14 +594,32 @@ function showFigure(f, base){
   const on = !!f; $('doc').classList.toggle('on', on); if(on) revealDoc();
   if(!on){ STATES.showing.doc=false; return; }
   $('doctitle').textContent = f.caption || '';
-  const img=$('docimg'); img.alt = f.caption || 'Page from the manual'; img.src = base + f.asset;
+  const img=$('docimg');
+  bandFor = null; img.onload = null;                  // drop any highlight left over from the previous table: it must never land on this picture
   $('doccap').textContent = '';
-  const band=$('band'); band.style.display='none';
+  $('band').style.display='none';
   const a = f.highlight && (f.anchors||[]).find(x=>x.label===f.highlight);
   if(a && f.region){ const [,y0,,y1]=f.region, h=y1-y0;
-    img.onload=()=>{ band.style.top=((a.bbox[1]-y0)/h*100)+'%'; band.style.height=((a.bbox[3]-a.bbox[1])/h*100)+'%'; band.style.display='block'; $('doccap').textContent='I’ve marked the row for '+f.highlight+'.'; };
+    if(h>0 && a.bbox[3]>a.bbox[1]){
+      const mine = bandFor = { top:(a.bbox[1]-y0)/h, height:(a.bbox[3]-a.bbox[1])/h, label:f.highlight };
+      img.onload = () => { if(bandFor===mine) placeBand(); };      // only if nothing else has been shown since
+    }
   }
+  img.alt = f.caption || 'Page from the manual'; img.src = base + f.asset;
 }
+// The row highlight is measured on the picture itself (not the scrolling box), so it stays on the right row however tall the table is.
+let bandFor = null;
+function placeBand(){
+  const band=$('band'), img=$('docimg');
+  if(!bandFor || img.style.display==='none' || !img.clientHeight){ band.style.display='none'; return; }
+  band.style.left = img.offsetLeft+'px'; band.style.width = img.clientWidth+'px'; band.style.right='auto';
+  band.style.top = (img.offsetTop + img.clientHeight*bandFor.top)+'px';
+  band.style.height = Math.max(4, img.clientHeight*bandFor.height)+'px';
+  band.style.display='block'; $('doccap').textContent='I’ve marked the row for '+bandFor.label+'.';
+  const fig=$('docfig'), top=band.offsetTop, h=band.offsetHeight;          // bring the marked row into view inside the panel
+  if(top < fig.scrollTop || top + h > fig.scrollTop + fig.clientHeight) fig.scrollTop = Math.max(0, top - fig.clientHeight/3);
+}
+new ResizeObserver(()=>{ if(bandFor && $('band').style.display==='block') placeBand(); }).observe($('docimg'));
 let lastFigure=null, gallery=[], galleryBase='';
 const esc = c => String(c==null?'':c).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\s+/g,' ');
 function rowCards(rows){
@@ -601,11 +627,11 @@ function rowCards(rows){
   return body.map(r => '<div class="rc"><div class="rc-h"><b>'+esc(r[0])+'</b>'+(r.length>1?'<span>'+esc(r[1])+'</span>':'')+'</div>'+
     (r.length>2 ? '<dl>'+r.slice(2).map((c,i)=>'<dt>'+esc(head && head[i+2])+'</dt><dd>'+(esc(c)||'—')+'</dd>').join('')+'</dl>' : '')+'</div>').join('');
 }
-function closeGallery(){ gallery=[]; $('doctabs').innerHTML=''; $('doctable').style.display='none'; $('docimg').style.display='block'; }
+function closeGallery(){ gallery=[]; bandFor=null; $('docimg').onload=null; $('band').style.display='none'; $('doctabs').innerHTML=''; $('doctable').style.display='none'; $('docimg').style.display='block'; }
 function closeView(){ closeGallery(); lastFigure=null; $('doc').classList.remove('on'); if(typeof bridge!=='undefined') bridge.clearView(); if(document.body.dataset.state==='showing'||document.body.dataset.state==='speakshow') setMotion('listening'); }
 function galleryPick(i, base){
   const it=gallery[i]; if(!it) return;
-  $('doctitle').textContent=it.title; $('doccap').textContent=''; $('band').style.display='none';
+  $('doctitle').textContent=it.title; $('doccap').textContent=''; $('band').style.display='none'; bandFor=null; $('docimg').onload=null;
   const t=$('doctable'), img=$('docimg'); $('docfig').classList.toggle('is-table', it.kind==='table');
   if(it.kind==='table'){
     img.style.display='none'; t.style.display='block';
@@ -671,7 +697,7 @@ $('btnend').onclick = ()=>{
   if(TK.mode==='draft') ticketHide();
   closeView(); bridge.end(); setMotion('resting');
   lineEl.textContent=STATES.resting.line; lineEl.className=''; subEl.textContent=STATES.resting.sub; footEl.textContent=STATES.resting.foot;
-  if(had) trNote('Conversation ended');
+  if(had) trNote('Conversation ended'); $('lat').hidden=true;
 };
 function revealDoc(){ if(narrow.matches) requestAnimationFrame(()=>$('doc').scrollIntoView({block:'nearest', behavior:'smooth'})); }
 // ---- ticket card: the draft waiting for a yes, then the "ticket raised" confirmation. The brain decides; this only shows it. ----
@@ -730,6 +756,10 @@ function apply(ev, base, send){
         closeGallery();
       }
       lastFigure = ev.figure_id ? ev : null; $('doctable').style.display='none'; $('doctabs').innerHTML=''; $('docimg').style.display='block'; showFigure(lastFigure, base); break;
+    case 'latency': { const l=$('lat'), f=ev.firstAudioMs, k=ev.lookupMs;               // last turn: end of sentence to first sound; the plant lookup inside it
+      if(f==null && !k){ break; }
+      l.textContent = (f!=null ? (f/1000).toFixed(1)+' s to reply' : 'typed') + (k ? ' · lookup '+(k<1000?k+' ms':(k/1000).toFixed(1)+' s') : '');
+      l.classList.toggle('slow', f!=null && f>2500); l.hidden=false; break; }
     case 'manual_view': showManual(ev.items||[], base); break;
     case 'manual_close': closeView(); break;
     case 'step': footEl.textContent='Step '+ev.n+' of '+ev.total; break;
@@ -808,7 +838,7 @@ function runIntro(then){
   for (const el of [$('idrop'), $('iring1'), $('iring2')]){ el.style.left = cx+'px'; el.style.top = cy+'px'; }
   for (const el of [$('iring1'), $('iring2')]){ el.style.width = el.style.height = d+'px'; el.style.marginLeft = el.style.marginTop = (-d/2)+'px'; }
   I.style.setProperty('--fall', Math.round(cy + 90)+'px');
-  INTRO.k = 0.0001; document.body.classList.add('intro-on'); I.hidden = false;
+  INTRO.k = 0.0001; document.body.classList.add('intro-on'); I.hidden = false; document.documentElement.classList.remove('intro-pending');
   const timers = []; let over = false;
   const at = (ms, f) => timers.push(setTimeout(f, ms));
   const reveal = () => { document.body.classList.remove('intro-on'); document.body.classList.add('intro-in'); };
@@ -829,6 +859,7 @@ function runIntro(then){
 let introSeen = false; try { introSeen = !!localStorage.getItem('manu_intro_seen'); } catch {}
 const wantIntro = qs.has('intro') || (!qs.has('nointro') && !introSeen && !matchMedia('(prefers-reduced-motion: reduce)').matches);
 const afterIntro = DEMO ? null : connectNew;
+if(!wantIntro) document.documentElement.classList.remove('intro-pending');
 if(wantIntro) runIntro(afterIntro); else afterIntro && afterIntro();
 </script>
 </body>

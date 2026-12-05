@@ -80,7 +80,7 @@ Added 2026-12-05 (branch `feat/manu-tickets-stock`), checked by typing:
 
 **Fix next (user's request, 2026-12-05):**
 1. Part numbers such as SP-SW-11 are pronounced however the voice model chooses. Make them read out consistently (for example letter by letter, then the number).
-2. Use `work_order_history.csv` (240 past work orders, currently unused) for a "similar past faults" feature.
+2. DONE: past work orders now feed a Past repairs table (`brain.past_fixes`).
 
 Other gaps:
 
@@ -96,3 +96,10 @@ Other gaps:
 - Windows console encoding: `app_server.py` reconfigures stdout to UTF-8 (Tamil logs crashed under cp1252).
 - Heredoc-written Python: `\n` and `\b` escapes can turn into real characters. Prefer the Edit tool or lookarounds.
 - The in-app browser pane's screenshots can be stale. Check state with JS or a real-browser screenshot.
+
+
+## Added 2026-12-05: latency, past repairs, metrics, fix notes
+- Latency chip in `ui/index.html`; measurements in `ui/bridge.js`, posted to `/metrics`, stored in `voice_metric`, summarised in the console (`metrics.py`).
+- Past repairs: `brain.past_fixes` reads `input/13_work_order_history.csv` plus approved fix notes.
+- Fix notes: spoken "I fixed it by..." makes a pending `fix_note` (`KN-`); admin approves or rejects under Fix notes in the console.
+- Tested with scripted turns and a stubbed console. NOT tested: real microphone latency, real Gemini `usageMetadata` token fields, phone-size layout of the new chip and table, console with a real sign-in.

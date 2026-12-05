@@ -128,8 +128,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 ps = brain.passages(q) if q else []; parts = brain.parts_for(q) if q else []
                 if q and brain._LOW_STOCK.search(q):               # whole-inventory question: every part below minimum
                     parts = [f"{r['part']} {r['description']}: {r['on_hand']} on hand, minimum {r['min_stock']}, lead time {r['lead_time']}, bin {r['bin']}" for r in brain.low_stock()] or ["Every spare part is at or above its minimum stock."]
-                print(f"[search] {q!r} -> {[(p['doc'], p['page']) for p in ps]}" + (f" parts={len(parts)}" if parts else ""))
-                return self._json({"passages": ps, "parts": parts})
+                code = brain._code_in(q)
+                history = brain.history_lines(brain.past_fixes(code, machine)) if code else []      # past work orders as a second source
+                print(f"[search] {q!r} -> {[(p['doc'], p['page']) for p in ps]}" + (f" parts={len(parts)}" if parts else "") + (f" history={code}" if history else ""))
+                return self._json({"passages": ps, "parts": parts, "history": history})
             if self.path == "/show":                               # on-demand display of manual tables / figures / pages (read-only)
                 r = brain.show(str(body.get("query", "")), str(body.get("want", "")) or "auto", sid)
                 if sid:
@@ -152,6 +154,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 print(f"[{sid[:6]}] worker: {text!r}" + (f"  (english: {english!r})" if english != text else "") +
                       (f"\n         passages: {[(p['doc'], p['page']) for p in r['passages']]}" if r["passages"] else f"\n         say({'EXACT' if r['verbatim'] else 'free'}): {r['say']}"))
                 return self._json(r)
+            if self.path == "/metrics":                            # one record per voice session (latency, language, outcomes, tokens), updated as it goes
+                import metrics
+                metrics.save(brain._shared()[0], body)
+                return self._json({"ok": True})
             if self.path == "/event":                              # wake / tap / barge_in / ui_confirm / ui_decline
                 kind = str(body.get("type", ""))
                 r = brain.event(sid, kind, body.get("draft_token"), machine=machine)

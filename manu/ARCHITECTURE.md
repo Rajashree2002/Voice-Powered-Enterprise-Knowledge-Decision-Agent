@@ -181,3 +181,11 @@ To run without this PC, the servers would need porting, for example to Cloudflar
 ## Known limits
 
 See `handoff.md` for the current list. The main next fixes are consistent pronunciation of part numbers and a "similar past faults" feature built on `work_order_history.csv`.
+
+
+## Added: latency, past repairs, metrics, fix notes
+- Tables: `voice_metric` (one row per voice session: turns, outcomes, tokens) and `fix_note` (`KN-`, status pending/approved/rejected).
+- Worker app: `POST /metrics`; `/search` also returns `history` (past repairs for an alarm).
+- Console: `/console/api/metrics`, `/console/api/metrics/export?format=csv|json`, `/console/api/fixnotes`, `POST /console/api/fixnotes/{id}` (admin only, audited).
+- Past repairs come from `input/13_work_order_history.csv` grouped by fault code, plus approved fix notes. Pending or rejected notes are never used.
+- Cost is shown only when `LIVE_PRICE_IN_PER_M` and `LIVE_PRICE_OUT_PER_M` are set.
