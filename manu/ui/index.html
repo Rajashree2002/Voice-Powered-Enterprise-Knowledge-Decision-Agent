@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Manu — your manufacturing assistant</title>
+<meta name="description" content="Manu — your manufacturing assistant">
+<meta name="theme-color" content="#070B08">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23070B08'/%3E%3Cg fill='%238FBE7E'%3E%3Crect x='7' y='12' width='3' height='8' rx='1.5'/%3E%3Crect x='12.5' y='7' width='3' height='18' rx='1.5'/%3E%3Crect x='18' y='10' width='3' height='12' rx='1.5'/%3E%3Crect x='23.5' y='13.5' width='3' height='5' rx='1.5'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600&family=Mukta:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#070B08; --ink2:#0C120D;
+    --t1:#E7F0E2; --t2:#92A68C; --t3:#74876D;
+    --sage:#8FBE7E; --line:rgba(143,190,126,.22);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--ink); color:var(--t1);
+    font-family:'Quicksand',system-ui,sans-serif;
+    min-height:100vh; min-height:100dvh;
+  }
+  /* the app is the whole window: no card, no outline; bar at the top, input at the bottom */
+  .wrap{min-height:100vh; min-height:100dvh; display:flex; flex-direction:column}
+  .device{position:relative; flex:1; display:flex; flex-direction:column; background:var(--ink); overflow:hidden}
+  .bar{
+    position:relative; z-index:5;
+    display:flex; align-items:center; gap:13px;
+    padding:calc(16px + env(safe-area-inset-top)) clamp(16px, 3vw, 40px) 10px; font-size:13.5px; color:var(--t3);
+  }
+  .bar button{font-size:13px; padding:7px 15px}
+  .bar .end{color:#E6B39A; border-color:rgba(217,130,87,.38); background:rgba(217,130,87,.06)}
+  .bar .end:hover{color:#F6CDB8; border-color:rgba(217,130,87,.6)}
+  .bar .sp{flex:1}
+  .bar > *{white-space:nowrap}
+  .brand{display:inline-flex; align-items:center; gap:9px}
+  .brand .mark{display:inline-flex; align-items:center; gap:2.5px; height:16px}
+  .brand .mark i{display:block; width:3px; border-radius:2px; background:var(--sage)}
+  .brand b{font-weight:600; font-size:15px; color:var(--t1); letter-spacing:.01em}
+  .brand .tagline{color:var(--t3); font-size:12.5px; padding-left:9px; border-left:1px solid var(--line)}
+  @media (max-width:720px){
+    .bar{gap:8px; font-size:13px}
+    .brand .tagline, .bar .langs{display:none}
+  }
+  @media (max-width:400px){ .bar .tx{padding:7px 11px} .bar .chip{display:none} }
+  @media (min-width:721px) and (max-width:900px){ .brand .tagline{display:none} }
+  .chip{border:1px solid var(--line); border-radius:999px; padding:5px 13px; font-size:12.5px; color:var(--t2); font-weight:500}
+  .stage{position:relative; width:100%; flex:1; min-height:320px; background:transparent}
+  canvas{position:absolute; inset:0; width:100%; height:100%; display:block;
+    /* the glow lifts the canvas a shade above the page: fade its edges so no rectangle shows */
+    -webkit-mask-image:linear-gradient(to right, transparent, #000 9%, #000 91%, transparent), linear-gradient(to bottom, transparent, #000 9%, #000 84%, transparent);
+    -webkit-mask-composite:source-in; mask-composite:intersect;
+    mask-image:linear-gradient(to right, transparent, #000 9%, #000 91%, transparent), linear-gradient(to bottom, transparent, #000 9%, #000 84%, transparent)}
+  .vig{
+    position:absolute; inset:0; pointer-events:none; z-index:2;
+    background:radial-gradient(ellipse 66% 62% at 50% 36%, transparent 40%, rgba(5,7,6,.66) 100%);   /* over the whole device: no seam under the stage */
+  }
+  .doc{
+    position:absolute; z-index:4; right:clamp(16px, 3.2%, 48px); top:50%; width:min(46%, 640px);
+    transform:translateY(-50%) translateX(26px); opacity:0; pointer-events:none;
+    transition:opacity .85s cubic-bezier(.22,.61,.36,1), transform .85s cubic-bezier(.22,.61,.36,1);
+    border:1px solid rgba(143,190,126,.20); border-radius:18px;
+    background:linear-gradient(180deg, rgba(14,22,16,.92), rgba(9,14,10,.92));
+    padding:18px 20px 16px; backdrop-filter:blur(2px);
+  }
+  .doc.on{opacity:1; transform:translateY(-50%) translateX(0); pointer-events:auto}
+  .doclabel{font-size:11px; letter-spacing:.17em; color:#6E8A66; font-weight:600}
+  .doctitle{font-size:14.5px; font-weight:500; color:#CFE4C4; margin-top:6px; line-height:1.4}
+  .docfig{
+    margin-top:13px; border-radius:11px; overflow:hidden;
+    border:1px solid rgba(143,190,126,.13); background:#0A110C;
+  }
+  .docfig img{display:block; width:100%; height:auto}
+  .doccap{font-family:'Mukta',sans-serif; font-weight:300; font-size:12.5px; color:#8CA385; margin-top:12px; line-height:1.5}
+  .docfig{scrollbar-width:thin; scrollbar-color:rgba(143,190,126,.35) transparent}
+  #doctable th:first-child, #doctable td:first-child{white-space:nowrap}
+  @media (max-width:720px){
+    .doc{right:10px; left:10px; width:auto; top:10px; bottom:10px; transform:translateY(18px);
+         display:flex; flex-direction:column; padding:14px 14px 12px}
+    .doc.on{transform:translateY(0)}
+    .doc .docfig{flex:1; min-height:0; max-height:none !important}
+    .say h1{font-size:19px}
+  }
+  .say{position:relative; z-index:3; text-align:center; padding:4px 56px 8px; min-height:118px; width:100%; max-width:1100px; margin:0 auto}
+  .say h1{font-size:clamp(22px,3vw,34px); font-weight:500; line-height:1.36; letter-spacing:-.005em; color:var(--t1)}
+  .say h1.theirs{font-family:'Mukta',sans-serif; font-weight:300; color:var(--t2)}
+  .say p{font-family:'Mukta',sans-serif; font-weight:300; font-size:clamp(14px,1.6vw,17px); color:var(--t2); margin-top:11px}
+  .foot{position:relative; z-index:3; text-align:center; padding:2px 0 18px; font-size:12.5px; color:var(--t3); letter-spacing:.04em; min-height:18px}
+  .ctrl{display:flex; flex-wrap:wrap; gap:9px; justify-content:center; margin:6px 16px 0}
+  #talk{position:sticky; bottom:0; z-index:8; display:flex; gap:8px; justify-content:center; margin:0 !important;
+        padding:12px 16px calc(16px + env(safe-area-inset-bottom)); background:linear-gradient(180deg, rgba(7,11,8,0), var(--ink) 30%)}
+  #talkin{width:min(620px, 80vw) !important; height:44px}
+  #talk button{height:44px; padding:0 20px}
+  button{
+    font-family:inherit; font-size:13.5px; font-weight:500; color:var(--t2);
+    background:rgba(143,190,126,.05); border:1px solid var(--line);
+    border-radius:999px; padding:10px 19px; cursor:pointer; transition:.18s;
+  }
+  button:hover{color:var(--t1); border-color:rgba(143,190,126,.42)}
+  button[aria-pressed="true"]{background:rgba(143,190,126,.17); border-color:rgba(143,190,126,.55); color:#D8EECB}
+  button.play{background:var(--sage); border-color:var(--sage); color:#09130A; font-weight:600}
+  /* ticket: draft (needs a yes) and raised (confirmation) */
+  .tk-scrim{position:absolute; inset:0; z-index:6; display:flex; align-items:center; justify-content:center; padding:18px;
+    background:rgba(5,7,6,.55); opacity:0; pointer-events:none; transition:opacity .28s ease}
+  .tk-scrim.on{opacity:1; pointer-events:auto}
+  .tk{width:min(440px,100%); max-height:100%; overflow:auto; border:1px solid rgba(143,190,126,.26); border-radius:20px; padding:22px 24px 20px;
+    background:linear-gradient(180deg,#111A13,#0C130E); box-shadow:0 24px 60px rgba(0,0,0,.55);
+    transform:translateY(12px) scale(.98); transition:transform .32s cubic-bezier(.22,.61,.36,1)}
+  .tk-scrim.on .tk{transform:none}
+  .tk-head{display:flex; align-items:center; gap:12px}
+  .tk-ico{flex:none; width:36px; height:36px; border-radius:12px; display:grid; place-items:center;
+    background:rgba(143,190,126,.12); border:1px solid rgba(143,190,126,.28); color:var(--sage)}
+  .tk-ico svg{width:18px; height:18px}
+  .tk-kicker{font-size:11px; letter-spacing:.16em; font-weight:600; color:#8CA385}
+  .tk-title{font-size:19px; font-weight:600; color:var(--t1); margin-top:2px; line-height:1.25}
+  .tk-id{font-variant-numeric:tabular-nums; letter-spacing:.02em}
+  .tk dl{display:grid; grid-template-columns:88px 1fr; gap:10px 14px; margin-top:18px; padding-top:16px; border-top:1px solid rgba(143,190,126,.14)}
+  .tk dt{font-size:12.5px; color:#8CA385; font-weight:500; padding-top:1px}
+  .tk dd{font-family:'Mukta',sans-serif; font-size:15px; color:#DCEBD4; line-height:1.4; min-width:0; overflow-wrap:anywhere}
+  .pri{display:inline-block; border-radius:999px; padding:1px 11px; font-family:'Quicksand',sans-serif; font-size:12.5px; font-weight:600;
+    border:1px solid rgba(143,190,126,.35); color:#CFE4C4; text-transform:capitalize}
+  .pri[data-p="high"],.pri[data-p="critical"],.pri[data-p="urgent"]{border-color:rgba(217,130,87,.6); color:#F0B08E; background:rgba(217,130,87,.10)}
+  .pri[data-p="medium"]{border-color:rgba(217,180,92,.55); color:#E8CC86; background:rgba(217,180,92,.08)}
+  .tk-note{font-family:'Mukta',sans-serif; font-size:13.5px; color:#9DB096; margin-top:16px; line-height:1.45}
+  .tk-act{display:flex; gap:10px; margin-top:18px}
+  .tk-act button{flex:1; padding:12px 14px; font-size:15px; white-space:nowrap}
+  .tk[data-mode="raised"] .tk-ico{background:rgba(127,196,106,.18); border-color:rgba(127,196,106,.5); color:#A9E293}
+  .tk[data-mode="raised"] .tk-only-draft, .tk[data-mode="draft"] .tk-only-raised{display:none}
+  .tk[data-kind="procurement"] .tk-only-fault, .tk:not([data-kind="procurement"]) .tk-only-buy{display:none}
+  .tk-type{display:inline-block; margin-left:8px; padding:1px 9px; border-radius:999px; font-size:11px; letter-spacing:.08em;
+    border:1px solid rgba(143,190,126,.3); color:#B9D4AE; vertical-align:1px}
+  .tk-items{list-style:none; display:grid; gap:7px}
+  .tk-items li{display:grid; grid-template-columns:1fr auto; gap:2px 12px; align-items:baseline}
+  .tk-items .nm{color:#DCEBD4}
+  .tk-items .qty{font-family:'Quicksand',sans-serif; font-weight:600; font-size:13.5px; color:#CFE4C4; font-variant-numeric:tabular-nums; white-space:nowrap}
+  .tk-items .meta{grid-column:1/-1; font-size:12.5px; color:#8CA385}
+  .tk{scrollbar-width:thin; scrollbar-color:rgba(143,190,126,.35) transparent}
+  .tk-id{white-space:nowrap}
+  @media (max-width:720px){
+    .tk-scrim{position:fixed; z-index:20; padding:14px}
+    .tk{padding:18px 18px 16px}
+    .tk-title{font-size:17px}
+    .tk dl{grid-template-columns:74px 1fr; gap:8px 12px; margin-top:14px; padding-top:14px}
+  }
+  @media (prefers-reduced-motion:reduce){ .tk-scrim,.tk{transition:none} }
+  /* picture viewer: tap a manual picture to see it full screen (tap again to zoom in, pinch works too) */
+  .zoom{position:fixed; inset:0; z-index:30; background:#030504; display:none; flex-direction:column}
+  .zoom.on{display:flex}
+  .zoom-bar{display:flex; align-items:center; gap:12px; padding:calc(10px + env(safe-area-inset-top)) 12px 10px 18px; color:#CFE4C4; font-size:14px}
+  .zoom-bar span{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .zoom-bar button{width:44px; height:44px; padding:0; font-size:20px; flex:none}
+  .zoom-body{flex:1; overflow:auto; display:grid; place-items:center; padding:8px 8px calc(16px + env(safe-area-inset-bottom)); touch-action:pinch-zoom pan-x pan-y}
+  .zoom-body img{display:block; max-width:100%; height:auto; border-radius:8px; background:#fff; cursor:zoom-in}
+  .zoom-body.big{place-items:start}
+  .zoom-body.big img{max-width:none; width:220%; cursor:zoom-out}
+  #docimg{cursor:zoom-in}
+  .gatebar:not([hidden]){display:flex; gap:12px; justify-content:center; margin-top:14px}
+  /* a table as row cards (phones): first column + second as the heading, the rest as labelled lines */
+  .rc{padding:10px 2px 11px; border-bottom:1px solid rgba(143,190,126,.14); font-family:'Mukta',sans-serif}
+  .rc:last-child{border-bottom:none}
+  .rc-h{display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; color:#DCEBD4; font-size:15px; line-height:1.35}
+  .rc-h b{font-family:'Quicksand',sans-serif; font-weight:600; font-size:13.5px; color:var(--sage); white-space:nowrap}
+  .rc dl{display:grid; grid-template-columns:auto 1fr; gap:3px 12px; margin-top:6px; font-size:13.5px; line-height:1.4}
+  .rc dt{color:#8CA385} .rc dd{color:#CFE4C4; min-width:0; overflow-wrap:anywhere}
+
+  /* ---------- phones: full-screen app, manual panel in the flow under a smaller orb, ticket as a bottom sheet ---------- */
+  @media (max-width:720px){
+    .bar{padding:calc(12px + env(safe-area-inset-top)) 16px 2px}
+    .bar .chip{padding:6px 13px}
+    .stage{flex:none; min-height:0; display:flex; flex-direction:column}
+    canvas{position:relative; inset:auto; flex:none; height:clamp(230px, 42dvh, 380px); transition:height .45s cubic-bezier(.22,.61,.36,1)}
+    .stage:has(.doc.on) canvas{height:clamp(120px, 19dvh, 170px)}
+    .doc{position:relative; inset:auto; width:auto; margin:2px 12px 10px; padding:12px 12px 12px 14px; transform:none; opacity:1;
+         display:none; flex-direction:column; transition:none; background:linear-gradient(180deg,#101912,#0B110D)}
+    .doc.on{display:flex; transform:none}
+    #docx{width:44px; height:44px; padding:0 !important; top:4px !important; right:4px !important; font-size:20px !important}
+    .doclabel{padding-top:4px}
+    #doctabs{flex-wrap:nowrap !important; overflow-x:auto; scrollbar-width:none; margin-right:40px; padding-bottom:2px; -webkit-overflow-scrolling:touch}
+    #doctabs::-webkit-scrollbar{display:none}
+    #doctabs button{flex:none; min-width:40px; min-height:38px; padding:6px 12px !important; font-size:13.5px !important}
+    .doctitle{font-size:14px}
+    .doc .docfig{flex:none; max-height:min(54dvh, 460px) !important; margin-top:10px}
+    .docfig img{max-height:min(54dvh, 460px); object-fit:contain; background:#fff}
+    .doc .docfig.is-table{max-height:none !important; overflow:visible !important; border:none; background:transparent; margin-top:4px}
+    #doctable table{font-size:13px !important}
+    .say{min-height:0; padding:6px 20px 4px}
+    .say h1{font-size:clamp(18px, 5.2vw, 21px); line-height:1.38}
+    .say p{font-size:14.5px; margin-top:8px}
+    .foot{padding:8px 16px 14px; min-height:0}
+    .ctrl{margin:12px 10px 0}
+    .gatebar:not([hidden]){position:sticky; bottom:calc(74px + env(safe-area-inset-bottom)); z-index:8; margin:0; padding:10px 12px; background:var(--ink)}
+    .gatebar button{flex:1; min-height:56px; padding:12px 16px !important}
+    #talk{padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+    #talkin{flex:1; width:auto !important; min-width:0; height:48px; font-size:16px !important}
+    #talk button{height:48px; padding:0 20px}
+    /* ticket: a sheet from the bottom edge */
+    .tk-scrim{position:fixed; z-index:20; padding:0; align-items:flex-end}
+    .tk{width:100%; max-height:88dvh; border-radius:22px 22px 0 0; border-bottom:none; padding:10px 18px calc(16px + env(safe-area-inset-bottom));
+        transform:translateY(40px)}
+    .tk::before{content:""; display:block; width:40px; height:4px; border-radius:2px; background:rgba(143,190,126,.3); margin:0 auto 12px}
+    .tk-title{font-size:18px}
+    .tk dl{grid-template-columns:72px 1fr; gap:9px 12px; margin-top:14px; padding-top:14px}
+    .tk-act button{min-height:52px; font-size:16px}
+  }
+  @media (max-width:720px) and (prefers-reduced-motion:reduce){ canvas{transition:none} }
+  /* transcript: the conversation so far, beside the app (full screen on phones) */
+  .tr{position:fixed; top:0; right:0; bottom:0; z-index:25; width:min(420px, 100%); display:flex; flex-direction:column;
+      background:#0B110D; border-left:1px solid rgba(143,190,126,.16); box-shadow:-24px 0 60px rgba(0,0,0,.45);
+      transform:translateX(102%); transition:transform .3s cubic-bezier(.22,.61,.36,1)}
+  .tr.on{transform:none}
+  .tr-head{display:flex; align-items:center; gap:12px; padding:calc(14px + env(safe-area-inset-top)) 12px 12px 22px; border-bottom:1px solid rgba(143,190,126,.12)}
+  .tr-head h2{flex:1; font-size:16px; font-weight:600; color:var(--t1)}
+  .tr-head button{width:44px; height:44px; padding:0; font-size:20px}
+  .tr-list{flex:1; overflow:auto; padding:16px 22px calc(24px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:14px;
+           scrollbar-width:thin; scrollbar-color:rgba(143,190,126,.3) transparent}
+  .tl{display:flex; flex-direction:column; gap:3px; max-width:92%}
+  .tl .who{font-size:11.5px; font-weight:600; letter-spacing:.08em; color:#8CA385}
+  .tl .txt{font-family:'Mukta',sans-serif; font-size:15px; line-height:1.45; color:var(--t1); overflow-wrap:anywhere}
+  .tl.worker{align-self:flex-end; text-align:right}
+  .tl.worker .txt{color:#B9CDB2}
+  .tl.open .txt{opacity:.7}
+  .tl.note{align-self:center; max-width:100%; text-align:center}
+  .tl.note .txt{font-family:'Quicksand',sans-serif; font-size:12.5px; color:#9DB096; border:1px solid rgba(143,190,126,.22); border-radius:999px; padding:4px 12px}
+  .tr-empty{color:#8CA385; font-family:'Mukta',sans-serif; font-size:14.5px; line-height:1.5; margin:auto 0; text-align:center; padding:0 12px}
+  @media (prefers-reduced-motion:reduce){ .tr{transition:none} }
+  .hint{text-align:center; margin-top:13px; font-family:'Mukta',sans-serif; font-weight:300; font-size:12.5px; color:var(--t3)}
+
+  /* first-visit intro: the two lines sweep in left to right, a drop falls and the real orb grows out of it */
+  .intro{position:fixed; inset:0; z-index:60; overflow:hidden; background:transparent}
+  .intro .il{position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); text-align:center; padding:0 20px}
+  .intro .l1{font-size:clamp(40px,5vw,64px); font-weight:500; letter-spacing:-.01em; line-height:1.1; color:var(--t1)}
+  .intro .l2{margin-top:clamp(12px,1.6vw,18px); font-family:'Mukta',sans-serif; font-weight:300; font-size:clamp(17px,1.9vw,24px); letter-spacing:.14em; color:var(--t2)}
+  .intro .l1,.intro .l2{-webkit-mask-image:linear-gradient(90deg,#000 40%,transparent 60%); mask-image:linear-gradient(90deg,#000 40%,transparent 60%); -webkit-mask-size:250% 100%; mask-size:250% 100%}
+  .intro .l1{animation:itin 2.8s .5s cubic-bezier(.2,.7,.2,1) both, itout .9s 6.2s ease-in forwards}
+  .intro .l2{animation:itin 2.8s 2.6s cubic-bezier(.2,.7,.2,1) both, itout .9s 6.35s ease-in forwards}
+  .intro .drop{position:absolute; width:34px; height:52px; margin:-48px 0 0 -17px; filter:drop-shadow(0 0 14px rgba(150,230,120,.75)); animation:ifall 1s 6.8s cubic-bezier(.55,0,.95,.55) both}
+  .intro .ring{position:absolute; border-radius:50%; border:1.5px solid rgba(160,220,140,.7); animation:iring 1.5s 7.77s cubic-bezier(.1,.6,.3,1) both}
+  .intro .ring.r2{border-width:1px; border-color:rgba(160,220,140,.4); animation-duration:1.9s; animation-delay:7.95s}
+  .intro .skip{position:absolute; top:calc(12px + env(safe-area-inset-top)); right:clamp(12px,3vw,40px); min-height:44px; padding:0 18px; font-size:13px; animation:ifout .5s 9.05s forwards}
+  body.intro-on .bar, body.intro-on .say, body.intro-on .foot, body.intro-on #talk, body.intro-on .ctrl{opacity:0; pointer-events:none}
+  body.intro-in .bar, body.intro-in .say, body.intro-in .foot, body.intro-in #talk, body.intro-in .ctrl{animation:ifin 1.1s ease-out both}
+  @keyframes itin{from{-webkit-mask-position:100% 0; mask-position:100% 0; filter:blur(8px); transform:translateX(-10px)}to{-webkit-mask-position:0 0; mask-position:0 0; filter:blur(0); transform:none}}
+  @keyframes itout{to{opacity:0; filter:blur(8px); transform:translateY(-16px)}}
+  @keyframes ifall{0%{opacity:0; transform:translateY(calc(-1 * var(--fall,600px))) scale(.8,1.25)}10%{opacity:1}88%{opacity:1; transform:translateY(-12px) scale(.9,1.2)}100%{opacity:0; transform:translateY(0) scale(1.6,.5)}}
+  @keyframes iring{0%{opacity:0; transform:scale(.05)}3%{opacity:.85}100%{opacity:0; transform:scale(2.3)}}
+  @keyframes ifin{from{opacity:0; transform:translateY(8px)}to{opacity:1; transform:none}}
+  @keyframes ifout{to{opacity:0; visibility:hidden}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="device">
+    <div class="bar">
+      <span class="brand" aria-label="Manu — your manufacturing assistant"><span class="mark" aria-hidden="true"><i style="height:7px"></i><i style="height:14px"></i><i style="height:10px"></i><i style="height:5px"></i></span><b>Manu</b><span class="tagline">your manufacturing assistant</span></span>
+      <span class="chip">CNC 2</span>
+      <span class="sp"></span>
+      <span class="langs">தமிழ் · हिंदी · English</span>
+      <button class="tx" id="btntr" aria-expanded="false" aria-controls="tr">Transcript</button>
+      <button class="end" id="btnend">End</button>
+    </div>
+    <div class="stage">
+      <canvas id="c"></canvas>
+      <div class="doc" id="doc">
+        <button id="docx" aria-label="Close" style="position:absolute;right:12px;top:10px;padding:2px 10px;font-size:15px">×</button>
+        <div class="doclabel">FROM THE MANUAL</div>
+        <div id="doctabs" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"></div>
+        <div class="doctitle" id="doctitle"></div>
+        <div class="docfig" id="docfig" style="position:relative;max-height:340px;overflow:auto"><div id="doctable" style="display:none"></div><img id="docimg" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><div id="band" style="position:absolute;left:0;right:0;display:none;border:1.5px solid rgba(214,250,188,.9);background:rgba(214,250,188,.16);pointer-events:none"></div></div>
+        <div class="doccap" id="doccap"></div>
+      </div>
+    </div>
+    <div class="vig" aria-hidden="true"></div>
+    <div class="say">
+      <h1 id="line">Hi, I'm Manu. I'm here whenever you're ready.</h1>
+      <p id="sub">Just talk to me. Tamil, Hindi or English — whichever is easier.</p>
+    </div>
+    <div class="foot" id="foot">Tap anywhere, or just start speaking</div>
+      <div class="tk-scrim" id="tkscrim" aria-hidden="true" inert>
+        <section class="tk" id="tk" data-mode="draft" role="dialog" aria-modal="false" aria-labelledby="tktitle">
+          <div class="tk-head">
+            <div class="tk-ico" aria-hidden="true">
+              <svg class="tk-only-draft" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+              <svg class="tk-only-raised" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+            </div>
+            <div>
+              <div class="tk-kicker"><span class="tk-only-draft">NEW TICKET</span><span class="tk-only-raised">TICKET RAISED</span><span class="tk-type" id="tktype">FAULT</span></div>
+              <div class="tk-title" id="tktitle"><span class="tk-only-draft"><span class="tk-only-fault">Raise this ticket?</span><span class="tk-only-buy">Raise this purchase request?</span></span><span class="tk-only-raised"><span class="tk-only-fault">Ticket</span><span class="tk-only-buy">Request</span> <span class="tk-id" id="tkid"></span></span></div>
+            </div>
+          </div>
+          <dl>
+            <dt class="tk-only-fault">Machine</dt><dd class="tk-only-fault" id="tkmachine"></dd>
+            <dt class="tk-only-fault">Fault</dt><dd class="tk-only-fault" id="tkfault"></dd>
+            <dt class="tk-only-buy">Items</dt><dd class="tk-only-buy"><ul class="tk-items" id="tkitems"></ul></dd>
+            <dt>Priority</dt><dd><span class="pri" id="tkpri"></span></dd>
+            <dt class="tk-only-raised">Raised</dt><dd class="tk-only-raised" id="tktime"></dd>
+          </dl>
+          <p class="tk-note tk-only-draft">Say “yes” to raise it, or tell me what to change, such as the priority.</p>
+          <p class="tk-note tk-only-raised"><span class="tk-only-fault">Maintenance has it now.</span><span class="tk-only-buy">Stores and purchasing have it now.</span> It is also in the console.</p>
+          <div class="tk-act">
+            <button class="play tk-only-draft" id="tkyes">Raise ticket</button>
+            <button class="tk-only-draft" id="tkno">Not yet</button>
+            <button class="tk-only-raised" id="tkdone">Done</button>
+          </div>
+        </section>
+      </div>
+  </div>
+  <div class="ctrl" id="ctrl"></div>
+  <div class="gatebar" id="offbar" hidden aria-label="Offline controls"><button data-o="next">Next</button><button data-o="repeat">Repeat</button><button data-o="back">Back</button><button data-o="fail">Didn’t work</button></div>
+  <div class="gatebar" id="gatebar" hidden><button id="gyes" class="play" style="padding:18px 44px;font-size:18px">Yes</button><button id="gno" style="padding:18px 44px;font-size:18px">Not yet</button></div>
+  <div class="zoom" id="zoom" role="dialog" aria-modal="true" aria-label="Picture from the manual" hidden>
+    <div class="zoom-bar"><span id="zoomtitle"></span><button id="zoomx" aria-label="Close picture">×</button></div>
+    <div class="zoom-body" id="zoombody"><img id="zoomimg" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></div>
+  </div>
+  <aside class="tr" id="tr" aria-label="Transcript" inert>
+    <div class="tr-head"><h2>Transcript</h2><button id="trx" aria-label="Close transcript">×</button></div>
+    <div class="tr-list" id="trlist" aria-live="polite"><p class="tr-empty" id="trempty">Nothing said yet. Talk to Manu, or type below, and the conversation shows up here.</p></div>
+  </aside>
+  <div class="intro" id="intro" role="presentation" hidden>
+    <div class="il"><div class="l1">Hi, I'm Manu.</div><div class="l2">your manufacturing assistant</div></div>
+    <div class="ring" id="iring1"></div><div class="ring r2" id="iring2"></div>
+    <div class="drop" id="idrop" aria-hidden="true"><svg viewBox="0 0 34 52" width="34" height="52"><defs><radialGradient id="idg" cx="40%" cy="62%" r="65%"><stop offset="0" stop-color="#E4FFD2"/><stop offset=".45" stop-color="#9FE57F"/><stop offset="1" stop-color="#4E9A3C"/></radialGradient></defs><path d="M17 0 C17 0 33 22 33 35 A16 16 0 0 1 1 35 C1 22 17 0 17 0Z" fill="url(#idg)"/><ellipse cx="11.5" cy="35" rx="3" ry="5.5" fill="#F4FFEC" opacity=".55"/></svg></div>
+    <button class="skip" id="iskip">Skip intro</button>
+  </div>
+  <form id="talk"><input id="talkin" autocomplete="off" placeholder="Type what you would say…" style="padding:10px 16px;border-radius:999px;border:1px solid rgba(143,190,126,.3);background:rgba(13,20,15,.6);color:#CFE4C4;font:inherit"><button>Send</button></form>
+  
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "./lib/three.module.min.js", "onnxruntime-web": "./vendor/ort/ort.min.mjs" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { createWake } from './wake.js';
+import { createBridge } from './bridge.js';
+import { openStore, refreshBundle, flushQueue, OfflineSession } from './offline.js';
+import { EffectComposer }   from './lib/jsm/postprocessing/EffectComposer.js';
+import { RenderPass }       from './lib/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass }  from './lib/jsm/postprocessing/UnrealBloomPass.js';
+
+const LINES = 132, SEGS = 190;
+const cv = document.getElementById('c');
+const stage = cv.parentElement;
+
+const renderer = new THREE.WebGLRenderer({ canvas:cv, antialias:true, alpha:false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070B08);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+camera.position.set(0, 0, 3.95);
+
+const pos=[], aU=[], aV=[], aA=[], aB=[], aS=[];
+const up = new THREE.Vector3(0,1,0), alt = new THREE.Vector3(1,0,0);
+for (let i=0;i<LINES;i++){
+  const v = (i+0.5)/LINES;
+  const y = 1 - 2*v, r = Math.sqrt(Math.max(0,1-y*y)), phi = i*2.399963;
+  const n = new THREE.Vector3(Math.cos(phi)*r, y, Math.sin(phi)*r).normalize();
+  const A = new THREE.Vector3().crossVectors(n, Math.abs(n.y)>0.92?alt:up).normalize();
+  const B = new THREE.Vector3().crossVectors(n, A).normalize();
+  const seed = Math.random();
+  for (let s=0;s<SEGS;s++){
+    for (const u of [s/SEGS, (s+1)/SEGS]){
+      const a = u*Math.PI*2;
+      pos.push(Math.cos(a)*A.x+Math.sin(a)*B.x, Math.cos(a)*A.y+Math.sin(a)*B.y, Math.cos(a)*A.z+Math.sin(a)*B.z);
+      aU.push(u); aV.push(v); aS.push(seed);
+      aA.push(A.x,A.y,A.z); aB.push(B.x,B.y,B.z);
+    }
+  }
+}
+const g = new THREE.BufferGeometry();
+g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+g.setAttribute('aU', new THREE.Float32BufferAttribute(aU,1));
+g.setAttribute('aV', new THREE.Float32BufferAttribute(aV,1));
+g.setAttribute('aS', new THREE.Float32BufferAttribute(aS,1));
+g.setAttribute('aA', new THREE.Float32BufferAttribute(aA,3));
+g.setAttribute('aB', new THREE.Float32BufferAttribute(aB,3));
+
+const U = {
+  uTime:{value:0}, uMorph:{value:0}, uBreath:{value:0}, uScale:{value:1},
+  uTwist:{value:1.1}, uBright:{value:1}, uAmp:{value:0}, uOpacity:{value:0.42}, uJit:{value:1},
+  uDeep:{value:new THREE.Color(0x16301E)}, uMid:{value:new THREE.Color(0x7CBC6A)},
+  uLight:{value:new THREE.Color(0xF0FFE2)}
+};
+
+const mat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false, depthTest:false,
+  blending:THREE.AdditiveBlending,
+  vertexShader:`
+    attribute float aU; attribute float aV; attribute float aS;
+    attribute vec3 aA; attribute vec3 aB;
+    uniform float uTime,uMorph,uBreath,uScale,uTwist,uAmp,uJit;
+    varying float vD; varying float vG;
+    vec2 rot(vec2 p,float a){ float c=cos(a),s=sin(a); return vec2(c*p.x-s*p.y, s*p.x+c*p.y); }
+    void main(){
+      float ang = aU*6.2831853;
+      vec3 sp = cos(ang)*aA + sin(ang)*aB;
+      float n = (0.030*sin(ang*3.0 + uTime*0.55 + aS*6.3)
+               + 0.021*sin(ang*5.0 - uTime*0.41 + aS*3.1)
+               + 0.016*sin(aV*19.0 + uTime*0.33)) * uJit;
+      sp *= 1.0 + n + uBreath*0.042;
+      sp.xz = rot(sp.xz, uTwist*sp.y*1.5 + uTime*0.085);
+      sp *= uScale;
+
+      float X = (aU-0.5)*4.25;
+      float Z = (aV-0.5)*2.15;
+      float tp = sin(aU*3.14159);
+      // speaking wave: faster travel, extra high harmonics, then a power curve that turns rounded crests into sharp spikes
+      float y = 0.30*sin(X*1.60 + uTime*2.60 + aV*3.1)
+              + 0.17*sin(X*3.40 - uTime*2.05 + aV*6.2)
+              + 0.10*sin(X*6.80 + uTime*4.30 + aV*2.0)
+              + 0.06*sin(X*12.5 - uTime*6.70 + aS*6.3);
+      float ay = abs(y)/0.63;
+      y = sign(y)*0.63*pow(ay, 1.75)*1.15;
+      y *= tp*(0.34 + uAmp*0.90);
+      vec3 wp = vec3(X, y, Z*(0.55+0.45*tp));
+
+      float m = clamp((uMorph - aV*0.18)/0.82, 0.0, 1.0);
+      m = m*m*m*(m*(m*6.0-15.0)+10.0);
+      vec3 p = mix(sp, wp, m);
+      vG = mix(0.45+0.55*abs(sp.y), 0.30+2.1*abs(y), m);
+      vec4 mv = modelViewMatrix*vec4(p,1.0);
+      vD = -mv.z;
+      gl_Position = projectionMatrix*mv;
+    }`,
+  fragmentShader:`
+    precision highp float;
+    uniform vec3 uDeep,uMid,uLight; uniform float uOpacity,uBright;
+    varying float vD; varying float vG;
+    void main(){
+      float d = clamp((5.3 - vD)/2.5, 0.0, 1.0);
+      float dd = pow(d, 1.9);
+      vec3 c = mix(uDeep, uMid, smoothstep(0.02,0.62,d));
+      c = mix(c, uLight, smoothstep(0.46,1.0,d)*clamp(vG,0.0,1.3));
+      c *= 0.35 + 1.15*dd;
+      float a = uOpacity*(0.05 + 0.95*pow(d,2.1));
+      gl_FragColor = vec4(c*uBright, a);
+    }`
+});
+const mesh = new THREE.LineSegments(g, mat);
+mesh.frustumCulled = false;
+const group = new THREE.Group(); group.add(mesh); scene.add(group);
+
+const pulseG = new THREE.Group(); scene.add(pulseG);
+const rings = [];
+for (let i=0;i<3;i++){
+  const pts=[]; for (let k=0;k<=160;k++){ const a=k/160*Math.PI*2; pts.push(new THREE.Vector3(Math.cos(a),Math.sin(a),0)); }
+  const rm = new THREE.LineBasicMaterial({ color:0xC6F2AC, transparent:true, opacity:0,
+    blending:THREE.AdditiveBlending, depthWrite:false, depthTest:false });
+  const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), rm);
+  ln.frustumCulled = false; pulseG.add(ln); rings.push({ ln, rm, ph:i/3 });
+}
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1000,560), 1.40, 0.74, 0.02);
+composer.addPass(bloom);
+
+const narrow = matchMedia('(max-width:720px)');      // phones: the manual panel sits under the orb, so the orb stays centred
+function resize(){
+  const w = cv.clientWidth || stage.clientWidth, h = cv.clientHeight || stage.clientHeight;
+  if(!w || !h) return;
+  renderer.setSize(w,h,false); composer.setSize(w,h);
+  camera.aspect = w/h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(cv); resize();
+
+const C = { deep:0x24402C, mid:0x6FA063, light:0xD6EFC4 };
+const STATES = {
+  resting:   { morph:0, scale:1.00, twist:1.10, bright:1.00, op:.58, T:4.6, amp:.050, rot:.11, phrase:false, bloom:1.38, jit:1.00, nod:0, gp:0, pf:1.6, pulse:0,
+               line:"Hi, I'm Manu. I'm here whenever you're ready.", theirs:false,
+               sub:"Just talk to me. Tamil, Hindi or English — whichever is easier.",
+               foot:"Tap anywhere, or just start speaking" },
+  listening: { morph:0, scale:0.93, twist:0.22, bright:1.22, op:.74, T:7.4, amp:.014, rot:.012, phrase:false, bloom:1.62, jit:0.16, nod:1, gp:1, pf:1.75, pulse:0,
+               line:"CNC machine-la spindle alarm varudhu, E-204", theirs:true, sub:"", foot:"LISTENING" },
+  thinking:  { morph:0, scale:0.78, twist:2.10, bright:0.74, op:.44, T:6.4, amp:.018, rot:.20, phrase:false, bloom:0.92, jit:0.85, nod:0, gp:0, pf:1.6, pulse:0,
+               line:"Let me check the manual.", theirs:false, sub:"One moment.",
+               foot:"Looking through 11 manuals and 240 past repairs" },
+  speaking:  { morph:1, scale:1.00, twist:1.00, bright:1.12, op:.62, T:2.4, amp:.070, rot:.05, phrase:true, bloom:1.46, jit:0.80, nod:0, gp:0, pf:1.6, pulse:0,
+               line:"First, press the red stop button on the panel.", theirs:false,
+               sub:"Tell me when that's done.", foot:"Step 1 of 4 · VMC650 manual, page 42" },
+  speakshow: { morph:1, scale:1.00, twist:1.00, bright:1.12, op:.62, T:2.4, amp:.070, rot:.05, phrase:true, bloom:1.46, jit:0.80, nod:0, gp:0, pf:1.6, pulse:0,
+               off:-1.30, gs:0.50, doc:true,
+               line:"", theirs:false, sub:"", foot:"" },
+  showing:   { morph:0, scale:0.64, twist:0.50, bright:1.14, op:.66, T:5.4, amp:.030, rot:.05, phrase:false, bloom:1.30, jit:0.45, nod:0, gp:0, pf:1.6, pulse:0,
+               off:-1.26, doc:true,
+               line:"Here's the row for E-204 in your manual.", theirs:false,
+               sub:"Stop the spindle, then follow Section 5. Don't restart it repeatedly.",
+               foot:"MAN-CNC-002 · page 2 · say \u201cnext\u201d for the steps" },
+  confirming:{ morph:0, scale:1.03, twist:0.55, bright:1.34, op:.82, T:5.0, amp:.034, rot:.05, phrase:false, bloom:1.72, jit:0.40, nod:0, gp:1, pf:1.05, pulse:1,
+               line:"Shall I raise a work order for this?", theirs:false,
+               sub:"CNC 2 · Spindle alarm E-204 · High priority",
+               foot:"Or just say yes — I am listening." }
+};
+let cur='resting';
+const L = { gs:1, morph:0, scale:1, twist:1.1, bright:1, op:.58, T:4.6, amp:.05, rot:.11, bloom:1.38, off:0, jit:1, nod:0, gp:0, pf:1.6, pulse:0 };
+const lerp=(a,b,k)=>a+(b-a)*k;
+
+function breath(t,T,phrase){
+  if (phrase){
+    // shorter syllable-like bursts with a quick, jittery flicker on top
+    const p=(t%1.15)/1.15;
+    const burst = p<.72 ? Math.pow(Math.sin(p/.72*Math.PI), .6) : 0;
+    return burst*(.82 + Math.sin(t*15.7)*.20 + Math.sin(t*23.9+1.1)*.12 + Math.sin(t*37.3+2.3)*.06) - .18;
+  }
+  return 0.52*Math.sin(6.283*t/T) + 0.27*Math.sin(6.283*t/(T*0.607)+1.31)
+       + 0.14*Math.sin(6.283*t/(T*1.431)+2.74) + 0.07*Math.sin(6.283*t/(T*0.313)+0.57);
+}
+
+let px=0, py=0, tx=0, ty=0;
+addEventListener('pointermove', e=>{
+  const r = stage.getBoundingClientRect();
+  tx = ((e.clientX - r.left)/r.width - .5)*2; ty = ((e.clientY - r.top)/r.height - .5)*2;
+});
+
+// First-visit intro: the orb is held at nothing until the drop lands, then grows out of it with a small overshoot.
+const INTRO = { k:1, start:0 };
+function introGrow(now){
+  if(!INTRO.start) return;
+  const p = Math.min(1, (now - INTRO.start)/1400), c = 1.7, x = p - 1;
+  INTRO.k = Math.max(0.0001, 0.05 + 0.95*(1 + (c+1)*x*x*x + c*x*x));     // ease-out-back from a drop-sized dot to full size
+  if(p >= 1){ INTRO.k = 1; INTRO.start = 0; }
+}
+
+const t0 = performance.now()/1000;
+// Time-based easing. The browser stops animation frames in a hidden tab; easing per frame made every missed state change
+// play back in a row on return. Now easing follows real elapsed time, and after a long gap the orb jumps to the current state.
+let lastNow = 0, fs = 1, snap = false;
+const ease = (a,b,k) => snap ? b : a + (b-a)*(1 - Math.pow(1-k, fs));
+const toTarget = () => { snap = true; };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) toTarget(); });
+function frame(now){
+  const t = now/1000 - t0, S = STATES[cur];
+  const dt = lastNow ? (now - lastNow)/1000 : 1/60; lastNow = now;
+  if (dt > 0.25) snap = true;                            // returning from a hidden tab or a long stall: no catch-up animation
+  fs = Math.min(dt*60, 3);                               // frames' worth of easing at 60 fps, capped for a single slow frame
+  L.morph = ease(L.morph,S.morph,.014); L.scale = ease(L.scale,S.scale,.028);
+  L.twist = ease(L.twist,S.twist,.020); L.bright = ease(L.bright,S.bright,.042);
+  L.op = ease(L.op,S.op,.040); L.T = ease(L.T,S.T,.028);
+  L.amp = ease(L.amp,S.amp,.032); L.rot = ease(L.rot,S.rot,.030);
+  L.bloom = ease(L.bloom,S.bloom,.040); L.off = ease(L.off, narrow.matches ? 0 : (S.off||0), .035);
+  L.jit = ease(L.jit, S.jit, .030); L.nod = ease(L.nod, S.nod, .035);
+  L.gp = ease(L.gp, S.gp, .035); L.pf = ease(L.pf, S.pf, .030);
+  L.pulse = ease(L.pulse, S.pulse, .040);
+  introGrow(now);
+  L.gs = ease(L.gs, narrow.matches ? Math.min(1, (S.gs||1)*1.6) : (S.gs||1), .05); group.scale.setScalar(L.gs*INTRO.k);   // phones: the orb is not beside a panel, keep it larger
+  group.position.x = L.off; pulseG.position.x = L.off;
+
+  const b = breath(t,L.T,S.phrase);
+  U.uTime.value=t; U.uMorph.value=L.morph; U.uBreath.value=b*(L.amp/0.05);
+  U.uScale.value=L.scale*(1+L.amp*b); U.uTwist.value=L.twist; U.uJit.value=L.jit;
+  U.uBright.value=L.bright*(1+L.amp*b*0.5); U.uOpacity.value=L.op*Math.min(1, INTRO.k*1.4);
+  U.uAmp.value = S.phrase ? Math.max(0,b)*1.15 : 0.0;
+  bloom.strength = L.bloom * (1 + L.gp*0.13*Math.sin(t*L.pf));
+
+  group.rotation.y += L.rot*0.016*(1-L.morph)*fs;
+  group.rotation.y = snap && L.morph>0.5 ? 0 : lerp(group.rotation.y, 0, 1 - Math.pow(1 - 0.035*L.morph, fs));
+  group.rotation.x = Math.sin(t*0.13)*0.16*(1-L.morph) + L.morph*(-0.26)
+                   + L.nod*(Math.sin(t*1.75)*0.038 - 0.022);
+  for (const r of rings){
+    const ph = ((t/3.1) + r.ph) % 1;
+    r.ln.scale.setScalar((1.03 + ph*0.82) * L.scale);
+    r.rm.opacity = L.pulse * Math.pow(1-ph, 1.8) * Math.min(1, ph*7.0) * 0.40;
+  }
+  px = ease(px,tx,.045); py = ease(py,ty,.045);
+  camera.position.x = px*0.42; camera.position.y = -py*0.30;
+  camera.lookAt(0,0,0);
+
+  snap = false;
+  composer.render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+const lineEl=document.getElementById('line'), subEl=document.getElementById('sub'), footEl=document.getElementById('foot');
+const $=id=>document.getElementById(id);
+const qs=new URLSearchParams(location.search);
+const DEMO=qs.has('demo');
+
+// ---- rendering only. Nothing below decides state; the server does. ----
+function setMotion(k){ cur=k; for (const b of document.querySelectorAll('[data-s]')) b.setAttribute('aria-pressed', String(b.dataset.s===k));
+  $('gatebar').hidden = k!=='confirming' || (confirmKind==='work_order'||confirmKind==='procurement');          // a ticket draft has its own card with the buttons
+  if(k!=='confirming' && k!=='thinking' && TK.mode==='draft') ticketHide();     // the draft was declined or dropped
+  document.body.dataset.state=k; }
+function showFigure(f, base){
+  const on = !!f; $('doc').classList.toggle('on', on); if(on) revealDoc();
+  if(!on){ STATES.showing.doc=false; return; }
+  $('doctitle').textContent = f.caption || '';
+  const img=$('docimg'); img.alt = f.caption || 'Page from the manual'; img.src = base + f.asset;
+  $('doccap').textContent = '';
+  const band=$('band'); band.style.display='none';
+  const a = f.highlight && (f.anchors||[]).find(x=>x.label===f.highlight);
+  if(a && f.region){ const [,y0,,y1]=f.region, h=y1-y0;
+    img.onload=()=>{ band.style.top=((a.bbox[1]-y0)/h*100)+'%'; band.style.height=((a.bbox[3]-a.bbox[1])/h*100)+'%'; band.style.display='block'; $('doccap').textContent='I’ve marked the row for '+f.highlight+'.'; };
+  }
+}
+let lastFigure=null, gallery=[], galleryBase='';
+const esc = c => String(c==null?'':c).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\s+/g,' ');
+function rowCards(rows){
+  const [head, ...body] = rows || [];
+  return body.map(r => '<div class="rc"><div class="rc-h"><b>'+esc(r[0])+'</b>'+(r.length>1?'<span>'+esc(r[1])+'</span>':'')+'</div>'+
+    (r.length>2 ? '<dl>'+r.slice(2).map((c,i)=>'<dt>'+esc(head && head[i+2])+'</dt><dd>'+(esc(c)||'—')+'</dd>').join('')+'</dl>' : '')+'</div>').join('');
+}
+function closeGallery(){ gallery=[]; $('doctabs').innerHTML=''; $('doctable').style.display='none'; $('docimg').style.display='block'; }
+function closeView(){ closeGallery(); lastFigure=null; $('doc').classList.remove('on'); if(typeof bridge!=='undefined') bridge.clearView(); if(document.body.dataset.state==='showing'||document.body.dataset.state==='speakshow') setMotion('listening'); }
+function galleryPick(i, base){
+  const it=gallery[i]; if(!it) return;
+  $('doctitle').textContent=it.title; $('doccap').textContent=''; $('band').style.display='none';
+  const t=$('doctable'), img=$('docimg'); $('docfig').classList.toggle('is-table', it.kind==='table');
+  if(it.kind==='table'){
+    img.style.display='none'; t.style.display='block';
+    if(narrow.matches){ t.innerHTML=rowCards(it.rows); }
+    else t.innerHTML='<table style="border-collapse:collapse;width:100%;font:12px Mukta,sans-serif;color:#CFE4C4">'+it.rows.map((r,ri)=>'<tr>'+r.map(c=>(ri?'<td':'<th')+' style="border:1px solid rgba(143,190,126,.2);padding:5px 7px;text-align:left;vertical-align:top;'+(ri?'':'color:#8FBE7E')+'">'+String(c==null?'':c).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>')+(ri?'</td>':'</th>')).join('')+'</tr>').join('')+'</table>';
+  } else { t.style.display='none'; img.style.display='block'; img.alt=it.title; img.src=(base||galleryBase)+it.src; }
+  for(const b of $('doctabs').children) b.setAttribute('aria-pressed', String(+b.dataset.i===i));
+  lastFigure={manual:true}; STATES.showing.doc=true; $('doc').classList.add('on'); revealDoc();
+  const st=document.body.dataset.state; if(st!=='speakshow'&&st!=='confirming') setMotion(st==='speaking'?'speakshow':'showing');
+}
+// on-demand "show me ...": tables render as tables, pages/figures as images; matches become numbered tabs (tap one, or let the steps pick)
+function showManual(items, base){
+  if(!items.length) return;
+  gallery=items; galleryBase=base; const tabs=$('doctabs'); tabs.innerHTML='';
+  if(items.length>1) items.forEach((it,i)=>{ const b=document.createElement('button'); b.dataset.i=i; b.textContent=String(i+1); b.title=it.title; b.style.cssText='padding:3px 12px;font-size:12px'; b.onclick=()=>galleryPick(i, base); tabs.appendChild(b); });
+  galleryPick(0, base);
+}
+$('docx').onclick=()=>closeView();
+// picture viewer: tap the manual picture to see it full screen; tap again to zoom in
+function zoomOpen(){
+  const img=$('docimg'); if(!img.src || img.src.startsWith('data:') || img.style.display==='none') return;
+  $('zoomimg').src=img.src; $('zoomimg').alt=img.alt; $('zoomtitle').textContent=$('doctitle').textContent||'Picture from the manual';
+  $('zoombody').classList.remove('big'); $('zoom').hidden=false; $('zoom').classList.add('on'); $('zoomx').focus({preventScroll:true});
+}
+function zoomClose(){ $('zoom').classList.remove('on'); $('zoom').hidden=true; }
+$('docimg').onclick=zoomOpen;
+$('zoomimg').onclick=()=>$('zoombody').classList.toggle('big');
+$('zoomx').onclick=zoomClose;
+addEventListener('keydown', e=>{ if(e.key==='Escape' && $('zoom').classList.contains('on')) zoomClose(); });
+// ---- transcript: every final line of the conversation, plus notes (ticket raised, conversation ended) ----
+const TR = [];
+function trRender(){
+  const list=$('trlist'); list.querySelectorAll('.tl').forEach(n=>n.remove());
+  $('trempty').hidden = TR.length>0;
+  for(const t of TR){
+    const d=document.createElement('div'); d.className='tl '+t.whose+(t.open?' open':'');
+    if(t.whose!=='note'){ const w=document.createElement('span'); w.className='who'; w.textContent = t.whose==='worker' ? 'YOU' : 'MANU'; d.appendChild(w); }
+    const x=document.createElement('span'); x.className='txt'; x.textContent=t.text; d.appendChild(x); list.appendChild(d);
+  }
+  if($('tr').classList.contains('on')) list.scrollTop = list.scrollHeight;
+}
+function trAdd(whose, text, partial){
+  text = String(text||'').trim(); if(!text) return;
+  whose = whose==='worker' ? 'worker' : 'agent';
+  const last = TR[TR.length-1];
+  // a growing line (live captions) updates in place; anything else starts a new line
+  if(last && last.whose===whose && last.open && (text.startsWith(last.text.slice(0,24)) || last.text.startsWith(text.slice(0,24)))){ last.text=text; last.open=!!partial; }
+  else { for(const t of TR) t.open=false; TR.push({whose, text, open:!!partial}); }
+  if(TR.length>300) TR.splice(0, TR.length-300);
+  trRender();
+}
+function trNote(text){ for(const t of TR) t.open=false; TR.push({whose:'note', text, open:false}); trRender(); }
+function trOpen(on){
+  $('tr').classList.toggle('on', on); $('tr').inert=!on; $('btntr').setAttribute('aria-expanded', String(on));
+  if(on){ trRender(); $('trx').focus({preventScroll:true}); } else $('btntr').focus({preventScroll:true});
+}
+$('btntr').onclick = ()=>trOpen(!$('tr').classList.contains('on'));
+$('trx').onclick = ()=>trOpen(false);
+addEventListener('keydown', e=>{ if(e.key==='Escape' && $('tr').classList.contains('on')) trOpen(false); });
+// ---- End: close the conversation (microphone, pictures, any open draft; a pending yes is cancelled, never confirmed) ----
+$('btnend').onclick = ()=>{
+  const had = TR.length && TR[TR.length-1].whose!=='note';
+  if(TK.mode==='draft') ticketHide();
+  closeView(); bridge.end(); setMotion('resting');
+  lineEl.textContent=STATES.resting.line; lineEl.className=''; subEl.textContent=STATES.resting.sub; footEl.textContent=STATES.resting.foot;
+  if(had) trNote('Conversation ended');
+};
+function revealDoc(){ if(narrow.matches) requestAnimationFrame(()=>$('doc').scrollIntoView({block:'nearest', behavior:'smooth'})); }
+// ---- ticket card: the draft waiting for a yes, then the "ticket raised" confirmation. The brain decides; this only shows it. ----
+const TK = { mode:null, token:null, fields:null, timer:null };
+let confirmKind = null;
+function ticketShow(mode, fields, extra){
+  clearTimeout(TK.timer); TK.mode = mode; if(fields) TK.fields = fields;
+  const f = TK.fields || {};
+  $('tk').dataset.mode = mode;
+  const buy = f.kind==='procurement'; $('tk').dataset.kind = buy ? 'procurement' : 'fault';
+  $('tktype').textContent = buy ? 'PURCHASE' : 'FAULT';
+  $('tkyes').textContent = buy ? 'Raise request' : 'Raise ticket';
+  const ul=$('tkitems'); ul.innerHTML='';
+  for(const it of (buy && f.items)||[]){
+    const li=document.createElement('li'), nm=document.createElement('span'), q=document.createElement('span'), m=document.createElement('span');
+    nm.className='nm'; nm.textContent=it.description||it.part; q.className='qty'; q.textContent='× '+it.qty;
+    m.className='meta'; m.textContent=[it.part, it.on_hand!=null && it.min_stock!=null ? it.on_hand+' on hand, min '+it.min_stock : '', it.lead_time ? 'lead '+it.lead_time : ''].filter(Boolean).join(' · ');
+    li.append(nm,q,m); ul.appendChild(li);
+  }
+  $('tkmachine').textContent = (f.machine||'—').replace(/-/g,' ');
+  $('tkfault').textContent = f.fault || '—';
+  const p = String(f.priority||'medium').toLowerCase(); $('tkpri').textContent = p; $('tkpri').dataset.p = p;
+  if(mode==='raised'){
+    $('tkid').textContent = extra && extra.id || '';
+    $('tktime').textContent = new Date().toLocaleString([], {dateStyle:'medium', timeStyle:'short'});
+    TK.timer = setTimeout(ticketHide, 15000);                      // the confirmation stays long enough to read, then goes by itself
+  }
+  $('tkscrim').classList.add('on'); $('tkscrim').setAttribute('aria-hidden','false'); $('tkscrim').inert=false;
+  setTimeout(()=>{ const b = mode==='raised' ? $('tkdone') : $('tkyes'); try{ b.focus({preventScroll:true}); }catch{} }, 60);
+}
+function ticketHide(){ clearTimeout(TK.timer); TK.mode=null; TK.token=null; $('tkscrim').classList.remove('on'); $('tkscrim').setAttribute('aria-hidden','true'); $('tkscrim').inert=true; }
+$('tkyes').onclick = ()=>{ if(TK.token){ $('tkyes').disabled=true; bridge.button('ui_confirm', TK.token).finally(()=>{ $('tkyes').disabled=false; }); } };
+$('tkno').onclick  = ()=>{ if(TK.token){ const t=TK.token; ticketHide(); bridge.button('ui_decline', t); } };
+$('tkdone').onclick = ticketHide;
+addEventListener('keydown', e=>{ if(e.key==='Escape' && TK.mode==='raised') ticketHide(); });
+let voice=null, wake=null, voiceKind='browser', wsRef=null;
+function onState(st){
+  if(st==='resting'){ wake && wake.resume(); }
+}
+async function onWake(send, why){
+  if(bridge.live) return;
+  if(wake) await wake.pause();                     // one microphone at a time
+  const ok = await bridge.start();
+  if(!ok) footEl.textContent='No microphone — you can type below';
+}
+function apply(ev, base, send){
+  switch(ev.type){
+    case 'config': voiceKind = ev.voice; break;
+    case 'state': onState(ev.state); setMotion(ev.state); STATES[ev.state] && (STATES.showing.doc = !!lastFigure); $('doc').classList.toggle('on', (ev.state==='showing'||ev.state==='speakshow') && !!lastFigure); break;
+    case 'caption': trAdd(ev.whose, ev.text, ev.partial); if(ev.whose==='worker'){ lineEl.textContent=ev.text; lineEl.className='theirs'; } else { lineEl.textContent=ev.text; lineEl.className=''; subEl.textContent=''; if(!ev.partial && voice && voice.kind==='browser') voice.say(ev.text); } break;
+    case 'figure':
+      if(gallery.length){                                   // a gallery is up: follow the steps instead of replacing it
+        const gi = ev.figure_id ? gallery.findIndex(g=>g.src && g.src.endsWith('/'+ev.figure_id)) : -1;
+        if(gi>=0){ galleryPick(gi, base); break; }
+        if(!ev.figure_id){ closeView(); break; }
+        closeGallery();
+      }
+      lastFigure = ev.figure_id ? ev : null; $('doctable').style.display='none'; $('doctabs').innerHTML=''; $('docimg').style.display='block'; showFigure(lastFigure, base); break;
+    case 'manual_view': showManual(ev.items||[], base); break;
+    case 'manual_close': closeView(); break;
+    case 'step': footEl.textContent='Step '+ev.n+' of '+ev.total; break;
+    case 'draft': if(ev.kind==='work_order'||ev.kind==='procurement'){ TK.token=ev.draft_token; ticketShow('draft', ev.fields); } break;
+    case 'confirm_required': confirmKind = ev.kind||null;
+                             $('gyes').onclick=()=>bridge.button('ui_confirm', ev.draft_token); $('gno').onclick=()=>bridge.button('ui_decline', ev.draft_token);
+                             if(ev.kind==='work_order'||ev.kind==='procurement'){ TK.token=ev.draft_token; if(TK.mode!=='draft' && TK.fields) ticketShow('draft'); $('gatebar').hidden=true; }
+                             subEl.textContent = ev.kind==='safety_gate' ? 'Lockout required · '+(ev.rule&&ev.rule.doc||'') : 'Waiting for your yes'; break;
+    case 'action_result': confirmKind=null; if(ev.id){ ticketShow('raised', ev.fields||null, ev); footEl.textContent='Ticket '+ev.id+' raised'; trNote((String(ev.id).startsWith('PR-') ? 'Purchase request ' : 'Ticket ')+ev.id+' raised'); } break;
+    case 'degraded': footEl.textContent='Offline — '+(ev.detail||ev.mode); break;
+    case 'error': lineEl.textContent=ev.speakable; break;
+  }
+}
+// ---- offline: only the saved procedures, the same lockout gate, confirmations queued until we are back ----
+const store = openStore(); let offlineMode=false, offSess=null, offReady=Promise.resolve();
+const OFFCMD={next:'next',repeat:'repeat',back:'back',fail:"didn't work"};
+function goOffline(base, send){
+  if(offlineMode) return; offlineMode=true; $('offbar').hidden=false;
+  offReady = (async()=>{                              // input that arrives while the bundle loads waits for it
+    const b = await store.bundle();
+    if(!b){ footEl.textContent='Offline — nothing saved on this device yet'; return; }
+    offSess = new OfflineSession({bundle:b, store, machine: qs.get('machine')||null}); footEl.textContent='Offline — saved procedures only';
+  })();
+}
+function goOnline(){ offlineMode=false; offSess=null; $('offbar').hidden=true; }
+async function offlineSend(o, base){
+  await offReady;
+  if(!offSess){ apply({type:'error', speakable:'I have nothing saved on this device yet. Connect once to save the procedures.'}, base, offlineSend); return; }
+  const map={transcript:o.text, ui_confirm:'yes', ui_decline:'no'};
+  if(o.type==='tap'||o.type==='wake'){ apply({type:'state',state:'listening',reason:'offline'}, base, offlineSend); return; }
+  if(o.type==='transcript' && o.partial) return;
+  if(!(o.type in map)) return;
+  const r = await offSess.utterance(map[o.type]);
+  for(const e of r.events) apply(e, base, offlineSend);
+}
+for(const b of document.querySelectorAll('[data-o]')) b.onclick=()=>window.__send && window.__send({type:'transcript', text:OFFCMD[b.dataset.o], partial:false});
+// (offline bundle / service worker are step 6: not wired to the new voice layer yet)
+if('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});
+const bridge = createBridge({ apply, base: (qs.get('server')||location.origin).replace(/\/$/,''), machine: qs.get('machine')||'CNC-02', foot: t=>{ footEl.textContent=t; } });
+function connectNew(){
+  const send = o => {};
+  $('talk').onsubmit = e => { e.preventDefault(); const t=$('talkin').value.trim(); if(t){ bridge.sendText(t); $('talkin').value=''; } };
+  wake = createWake({ onWake: w => onWake(send, w), keyword: qs.get('wake')||'hey_mycroft' });
+  if(!qs.has('nowake')) wake.listen().then(ok => { if(!ok) footEl.textContent='Tap anywhere to talk'; });
+}
+function connect(){
+  const server = qs.get('server') || location.origin, base = server.replace(/\/$/,'');
+  const ws = new WebSocket(base.replace(/^http/,'ws') + '/voice/live');
+  const send = o => offlineMode ? offlineSend(o, base) : (ws.readyState===1 && ws.send(JSON.stringify(o)));
+  ws.onopen = () => { goOnline(); send({type:'auth', token: qs.get('token')||'', machine: qs.get('machine')||null, role: qs.get('role')||null});
+    const tk=qs.get('token')||''; refreshBundle({base, token:tk, store}).catch(()=>{}); flushQueue({base, token:tk, store}).then(r=>{ if(r.sent) footEl.textContent='Sent '+r.sent+' saved work order'+(r.sent>1?'s':''); }).catch(()=>{}); };
+  ws.binaryType='arraybuffer'; wsRef=ws;
+  ws.onmessage = m => {
+    if(m.data instanceof ArrayBuffer){ const u=new Uint8Array(m.data); if(u[0]===1 && voice && voice.play) voice.play(m.data.slice(1)); return; }
+    const fr=JSON.parse(m.data); for(const e of fr.events) apply(e, base, send);
+  };
+  ws.onclose = () => { if(!offlineMode) footEl.textContent='Reconnecting…'; goOffline(base, send); setTimeout(connect, 2500); };      // the orb keeps breathing; state is the server's to change
+  $('talk').onsubmit = e => { e.preventDefault(); const t=$('talkin').value.trim(); if(t){ send({type:'transcript', text:t, partial:false}); $('talkin').value=''; } };
+  window.__send = send; window.addEventListener('online', ()=>flushQueue({base, token:qs.get('token')||'', store}).catch(()=>{}));
+  if(!wake){ wake = createWake({ onWake: w => onWake(o => window.__send(o), w), keyword: qs.get('wake')||'hey_mycroft' });
+             if(!qs.has('nowake')) wake.listen().then(ok => { if(!ok) footEl.textContent='Tap anywhere to talk'; }); }
+}
+if(DEMO){
+  const ctrl=$('ctrl'), NAMES={resting:'Resting',listening:'Listening',thinking:'Thinking',speaking:'Speaking',speakshow:'Speaking + manual',showing:'Showing the manual',confirming:'Needs a yes'};
+  for (const k of Object.keys(STATES)){ const b=document.createElement('button'); b.textContent=NAMES[k]; b.dataset.s=k; b.onclick=()=>setMotion(k); ctrl.appendChild(b); }
+  window.__setState = setMotion; window.__ticket = ticketShow;          // demo only: preview the ticket card (nothing is submitted)
+  window.__apply = ev => apply(ev, location.origin, null);              // demo only: replay a screen event (figure, manual_view, step ...)
+}
+
+// First visit only (remembered in localStorage). ?intro always plays it, ?nointro never; reduced motion skips it.
+// The wake word starts listening only after the intro, so taps and the mic prompt do not land mid-animation.
+function runIntro(then){
+  const I = $('intro'), r = cv.getBoundingClientRect();
+  const cx = r.left + r.width/2, cy = r.top + r.height/2, d = Math.round(Math.min(r.width, r.height)*0.5);
+  try { localStorage.setItem('manu_intro_seen', '1'); } catch {}
+  for (const el of [$('idrop'), $('iring1'), $('iring2')]){ el.style.left = cx+'px'; el.style.top = cy+'px'; }
+  for (const el of [$('iring1'), $('iring2')]){ el.style.width = el.style.height = d+'px'; el.style.marginLeft = el.style.marginTop = (-d/2)+'px'; }
+  I.style.setProperty('--fall', Math.round(cy + 90)+'px');
+  INTRO.k = 0.0001; document.body.classList.add('intro-on'); I.hidden = false;
+  const timers = []; let over = false;
+  const at = (ms, f) => timers.push(setTimeout(f, ms));
+  const reveal = () => { document.body.classList.remove('intro-on'); document.body.classList.add('intro-in'); };
+  const finish = () => { if(over) return; over = true; timers.forEach(clearTimeout); removeEventListener('keydown', onKey);
+    if(INTRO.k < 1 && !INTRO.start) INTRO.start = performance.now() - 1400;    // skipped before the drop landed: orb straight to full size
+    reveal(); I.hidden = true; setTimeout(() => document.body.classList.remove('intro-in'), 1200); then && then(); };
+  const onKey = e => { if(e.key === 'Escape') finish(); };
+  addEventListener('keydown', onKey);
+  $('iskip').onclick = finish;
+  // Keyed to the drop's own animation, so the orb always blooms where and when the drop lands, even if the page stutters.
+  let landed = false;
+  const land = () => { if(landed || over) return; landed = true; INTRO.start = performance.now();   // the drop lands: the orb blooms out of it
+    at(1200, reveal);                                                       // top bar, greeting and text box fade in
+    at(2350, finish); };
+  $('idrop').addEventListener('animationend', land, { once:true });
+  at(12000, land);                                                          // safety net if the animation never reports (hidden tab)
+}
+let introSeen = false; try { introSeen = !!localStorage.getItem('manu_intro_seen'); } catch {}
+const wantIntro = qs.has('intro') || (!qs.has('nointro') && !introSeen && !matchMedia('(prefers-reduced-motion: reduce)').matches);
+const afterIntro = DEMO ? null : connectNew;
+if(wantIntro) runIntro(afterIntro); else afterIntro && afterIntro();
+</script>
+</body>
+</html>

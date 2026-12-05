@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manu — your manufacturing assistant</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 680px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+  h1 { font-size: 1.25rem; margin: 0 0 .25rem; }
+  .sub { color: #666; margin: 0 0 1.25rem; }
+  button { font: inherit; padding: .6rem 1.1rem; border: 1px solid #1a1a1a; background: #1a1a1a; color: #fff; border-radius: 6px; cursor: pointer; }
+  button.stop { background: #fff; color: #1a1a1a; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { margin: 1rem 0; padding: .5rem .75rem; border-left: 4px solid #999; background: #f4f4f4; }
+  #status.live { border-color: #1a7f37; } #status.err { border-color: #b3261e; }
+  #timing { color: #666; font-size: .9rem; }
+  .turn { margin: .9rem 0; padding: .6rem .8rem; border: 1px solid #ddd; border-radius: 6px; }
+  .turn .you { color: #0b57d0; font-weight: 600; }
+  .turn .plant { margin-top: .25rem; }
+  .turn .voice { margin-top: .25rem; color: #555; font-size: .9rem; }
+  .tag { display: inline-block; font-size: .75rem; padding: 0 .4rem; border-radius: 3px; background: #eee; margin-right: .4rem; }
+  .ok { background: #d9f2df; } .bad { background: #fbd9d6; } .gate { background: #fff1c2; }
+</style>
+</head>
+<body>
+<h1>Manu — your manufacturing assistant</h1>
+<p class="sub">Step 5: voice in the browser, answers decided by the plant brain. Use headphones. Machine: <b id="machine"></b></p>
+<button id="go">Start talking</button> <button id="stop" class="stop" disabled>Stop</button>
+<div id="status">Idle</div>
+<div id="timing"></div>
+<div id="log"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=";
+const SILENCE_MS = 400;
+const MACHINE = new URLSearchParams(location.search).get("machine") || "CNC-02";
+$("machine").textContent = MACHINE;
+let ws, micCtx, outCtx, stream, node, nextTime = 0, playing = new Set(), cfg, turn = null, heard = "", lastHeard = 0, firstDone = true;
+
+function status(text, cls = "") { const s = $("status"); s.textContent = text; s.className = cls; }
+const norm = s => (s || "").toLowerCase().replace(/[^a-z0-9ऀ-෿ ]+/g, " ").split(/\s+/).filter(Boolean).join(" ");
+const b64 = buf => { let s = ""; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+function newTurn() {
+  const d = document.createElement("div"); d.className = "turn";
+  d.innerHTML = '<div class="you"></div><div class="plant"></div><div class="voice"></div>'; $("log").prepend(d);
+  return { el: d, you: d.querySelector(".you"), plant: d.querySelector(".plant"), voice: d.querySelector(".voice"), said: "", expect: null, verbatim: true };
+}
+const cur = () => turn || (turn = newTurn());
+
+function playPcm(b64data) {
+  const bin = atob(b64data), n = bin.length >> 1, f = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v >= 0x8000) v -= 0x10000; f[i] = v / 0x8000; }
+  const buf = outCtx.createBuffer(1, n, 24000); buf.copyToChannel(f, 0);
+  const src = outCtx.createBufferSource(); src.buffer = buf; src.connect(outCtx.destination);
+  nextTime = Math.max(nextTime, outCtx.currentTime + 0.02); src.start(nextTime); nextTime += buf.duration;
+  playing.add(src); src.onended = () => playing.delete(src);
+}
+function stopPlayback() { playing.forEach(s => { try { s.stop(); } catch {} }); playing.clear(); nextTime = 0; }
+
+async function start() {
+  $("go").disabled = true; status("Getting a token...");
+  try {
+    const r = await fetch("/token", { method: "POST", body: "{}" }); cfg = await r.json();
+    if (!r.ok) throw new Error(cfg.error || "token request failed");
+    outCtx = new AudioContext({ sampleRate: 24000 });
+    micCtx = new AudioContext({ sampleRate: 16000 });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    await micCtx.audioWorklet.addModule("capture-worklet.js");
+    status("Connecting to Gemini...");
+    ws = new WebSocket(WS + encodeURIComponent(cfg.token));
+    ws.onopen = () => ws.send(JSON.stringify({ setup: {
+      model: "models/" + cfg.model,
+      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } } },
+      systemInstruction: { parts: [{ text: cfg.systemInstruction }] },
+      tools: cfg.tools.map(t => ({ functionDeclarations: t.function_declarations })),
+      realtimeInputConfig: { automaticActivityDetection: { endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", silenceDurationMs: SILENCE_MS, prefixPaddingMs: 100 } },
+      inputAudioTranscription: {}, outputAudioTranscription: {} } }));
+    ws.onmessage = async e => onMsg(JSON.parse(typeof e.data === "string" ? e.data : await e.data.text()));
+    ws.onerror = () => status("Connection error", "err");
+    ws.onclose = ev => { if ($("stop").disabled === false) status("Closed (" + ev.code + ") " + (ev.reason || ""), ev.code === 1000 ? "" : "err"); cleanup(); };
+  } catch (e) { status(e.message, "err"); cleanup(); }
+}
+
+// Safety: the model sometimes makes an extra ask_plant("yes") call when the worker said nothing. A tool call counts
+// only if Gemini's own transcript shows NEW worker speech since the last accepted call; otherwise the brain never sees it.
+async function waitForSpeech(ms = 700) { const t0 = performance.now(); while (!heard.trim() && performance.now() - t0 < ms) await new Promise(r => setTimeout(r, 50)); return heard.trim(); }
+
+async function onToolCall(tc) {
+  const responses = [];
+  for (const fc of tc.functionCalls || []) {
+    if (fc.name === "search_manuals") {      // read-only retry search: cannot touch any state, so it needs no worker-speech check
+      try {
+        const r = await fetch("/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: (fc.args && fc.args.query) || "" }) });
+        const j = await r.json(); const t = cur();
+        t.manuals = true; t.expect = null;
+        t.plant.innerHTML = '<span class="tag ok">from manuals</span>' + [...new Set((j.passages || []).map(p => p.doc + " p" + p.page))].join(", ") + " (searched again)";
+        responses.push({ id: fc.id, name: fc.name, response: { passages: j.passages || [], parts: j.parts || [] } });
+      } catch (e) { responses.push({ id: fc.id, name: fc.name, response: { passages: [], error: "search unavailable" } }); }
+      continue;
+    }
+    const text = (fc.args && fc.args.text) || "";
+    if (!(await waitForSpeech())) {
+      console.warn("ignored ask_plant call with no new worker speech:", text);
+      $("timing").textContent = "ignored a call with no new worker speech (\"" + text + "\")";
+      responses.push({ id: fc.id, name: fc.name, response: { say: "", ignored: true, note: "No new worker speech, so this call was ignored. Do not call ask_plant again. If you were answering a question, answer it now from the result you already have, or use search_manuals for a follow-up lookup. If the worker said nothing, say nothing." } });
+      continue;
+    }
+    const spoken = heard.trim(); heard = "";
+    const t = cur(); const t0 = performance.now();
+    try {
+      const r = await fetch("/turn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sid: cfg.sid, text, english: (fc.args && fc.args.english) || "", heard: spoken, machine: MACHINE }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || "turn failed");
+      const fromManuals = (j.passages || []).length > 0;
+      t.expect = fromManuals ? null : j.say; t.verbatim = j.verbatim; t.manuals = fromManuals;
+      t.plant.innerHTML = fromManuals
+        ? '<span class="tag ok">from manuals</span>' + [...new Set(j.passages.map(p => p.doc + " p" + p.page))].join(", ")
+        : '<span class="tag ' + (j.confirm ? "gate" : "") + '">' + (j.confirm ? "waiting for yes" : "plant") + "</span>" + j.say.replace(/</g, "&lt;");
+      responses.push({ id: fc.id, name: fc.name, response: { say: j.say, verbatim: j.verbatim, in_progress: j.in_progress, passages: j.passages || [], parts: j.parts || [] } });
+      $("timing").textContent = "brain answered in " + Math.round(performance.now() - t0) + " ms";
+    } catch (e) {
+      t.plant.innerHTML = '<span class="tag bad">brain error</span>' + e.message;
+      responses.push({ id: fc.id, name: fc.name, response: { say: "I cannot reach the plant system right now. Please try again.", verbatim: true } });
+    }
+  }
+  ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+}
+
+function finishTurn() {
+  const t = turn; turn = null; if (!t) return;
+  if (t.expect == null) {            // free chat: Gemini answered by itself, the brain was not involved
+    if (t.said.trim()) t.voice.innerHTML = '<span class="tag">' + (t.manuals ? "answered from manuals" : "free chat") + '</span>' + t.said.replace(/</g, "&lt;");
+    return;
+  }
+  const same = norm(t.said) === norm(t.expect);
+  const tag = t.verbatim ? (same ? '<span class="tag ok">spoken verbatim</span>' : '<span class="tag bad">voice differed</span>') : '<span class="tag">free wording</span>';
+  t.voice.innerHTML = tag + (t.verbatim && same ? "" : "voice said: " + (t.said.replace(/</g, "&lt;") || "(nothing)"));
+}
+
+function onMsg(m) {
+  if (m.setupComplete) {
+    const src = micCtx.createMediaStreamSource(stream);
+    node = new AudioWorkletNode(micCtx, "capture"); src.connect(node);
+    node.port.onmessage = ev => { if (ws.readyState === 1) ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(ev.data), mimeType: "audio/pcm;rate=16000" } } })); };
+    $("stop").disabled = false; status("Live: speak now", "live"); return;
+  }
+  if (m.toolCall) { onToolCall(m.toolCall); return; }
+  if (m.toolCallCancellation) return;
+  const sc = m.serverContent; if (!sc) return;
+  if (sc.interrupted) stopPlayback();
+  if (sc.inputTranscription?.text) { heard += sc.inputTranscription.text; if (!turn) turn = newTurn(); turn.you.textContent += sc.inputTranscription.text; lastHeard = performance.now(); firstDone = false; }
+  for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data) {
+    if (!firstDone && lastHeard) { $("timing").textContent += "  |  first sound " + ((performance.now() - lastHeard) / 1000).toFixed(2) + " s after your last word"; }
+    firstDone = true; playPcm(p.inlineData.data);
+  }
+  if (sc.outputTranscription?.text && turn) turn.said += sc.outputTranscription.text;
+  if (sc.turnComplete && turn && (turn.expect != null || turn.said.trim())) finishTurn();
+}
+
+function cleanup() {
+  try { node && node.disconnect(); } catch {} stream && stream.getTracks().forEach(t => t.stop());
+  try { micCtx && micCtx.close(); } catch {} try { outCtx && outCtx.close(); } catch {}
+  stopPlayback(); node = stream = micCtx = outCtx = null; $("go").disabled = false; $("stop").disabled = true;
+}
+$("go").onclick = start;
+$("stop").onclick = () => { try { ws.close(1000); } catch {} cleanup(); status("Stopped"); };
+</script>
+</body>
+</html>

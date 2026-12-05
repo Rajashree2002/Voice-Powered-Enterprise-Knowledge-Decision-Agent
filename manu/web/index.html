@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manu voice test</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+  h1 { font-size: 1.25rem; margin: 0 0 .25rem; }
+  .sub { color: #666; margin: 0 0 1.25rem; }
+  button { font: inherit; padding: .6rem 1.1rem; border: 1px solid #1a1a1a; background: #1a1a1a; color: #fff; border-radius: 6px; cursor: pointer; }
+  button.stop { background: #fff; color: #1a1a1a; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { margin: 1rem 0; padding: .5rem .75rem; border-left: 4px solid #999; background: #f4f4f4; }
+  #status.live { border-color: #1a7f37; } #status.err { border-color: #b3261e; }
+  #log { margin-top: 1rem; }
+  .row { margin: .4rem 0; } .who { font-weight: 600; } .you .who { color: #0b57d0; }
+  #timing { color: #666; font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>Manu voice test</h1>
+<p class="sub">Step 4: the browser talks to Gemini directly. Use headphones.</p>
+<button id="go">Start talking</button> <button id="stop" class="stop" disabled>Stop</button>
+<div id="status">Idle</div>
+<div id="timing"></div>
+<div id="log"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=";
+const SILENCE_MS = 400;               // pause that ends your turn (lower = faster, may cut you off)
+let ws, micCtx, outCtx, stream, node, nextTime = 0, playing = new Set(), lastHeard = 0, firstDone = true, cur = {};
+
+function status(text, cls = "") { const s = $("status"); s.textContent = text; s.className = cls; }
+function line(who, cls) { const d = document.createElement("div"); d.className = "row " + cls; d.innerHTML = '<span class="who">' + who + ': </span><span class="t"></span>'; $("log").prepend(d); return d.querySelector(".t"); }
+const b64 = buf => { let s = ""; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+
+function playPcm(b64data) {
+  const bin = atob(b64data), n = bin.length >> 1, f = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v >= 0x8000) v -= 0x10000; f[i] = v / 0x8000; }
+  const buf = outCtx.createBuffer(1, n, 24000); buf.copyToChannel(f, 0);
+  const src = outCtx.createBufferSource(); src.buffer = buf; src.connect(outCtx.destination);
+  nextTime = Math.max(nextTime, outCtx.currentTime + 0.02); src.start(nextTime); nextTime += buf.duration;
+  playing.add(src); src.onended = () => playing.delete(src);
+}
+function stopPlayback() { playing.forEach(s => { try { s.stop(); } catch {} }); playing.clear(); nextTime = 0; }
+
+async function start() {
+  $("go").disabled = true; status("Getting a token...");
+  try {
+    const r = await fetch("/token", { method: "POST" }); const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "token request failed");
+    outCtx = new AudioContext({ sampleRate: 24000 });
+    micCtx = new AudioContext({ sampleRate: 16000 });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    await micCtx.audioWorklet.addModule("capture-worklet.js");
+    status("Connecting to Gemini...");
+    ws = new WebSocket(WS + encodeURIComponent(j.token));
+    ws.onopen = () => ws.send(JSON.stringify({ setup: {
+      model: "models/" + j.model,
+      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } } },
+      realtimeInputConfig: { automaticActivityDetection: { endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", silenceDurationMs: SILENCE_MS, prefixPaddingMs: 100 } },
+      inputAudioTranscription: {}, outputAudioTranscription: {} } }));
+    ws.onmessage = async e => onMsg(JSON.parse(typeof e.data === "string" ? e.data : await e.data.text()));
+    ws.onerror = () => status("Connection error", "err");
+    ws.onclose = ev => { if ($("stop").disabled === false) status("Closed (" + ev.code + ") " + (ev.reason || ""), ev.code === 1000 ? "" : "err"); cleanup(); };
+  } catch (e) { status(e.message, "err"); cleanup(); }
+}
+
+function onMsg(m) {
+  if (m.setupComplete) {
+    const src = micCtx.createMediaStreamSource(stream);
+    node = new AudioWorkletNode(micCtx, "capture"); src.connect(node);
+    node.port.onmessage = ev => { if (ws.readyState === 1) ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(ev.data), mimeType: "audio/pcm;rate=16000" } } })); };
+    $("stop").disabled = false; status("Live: speak now", "live"); return;
+  }
+  const sc = m.serverContent; if (!sc) return;
+  if (sc.interrupted) stopPlayback();
+  if (sc.inputTranscription?.text) { (cur.you ??= line("you", "you")).textContent += sc.inputTranscription.text; lastHeard = performance.now(); firstDone = false; }
+  for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data) {
+    if (!firstDone && lastHeard) { $("timing").textContent = "first sound " + ((performance.now() - lastHeard) / 1000).toFixed(2) + " s after your last word"; }
+    firstDone = true; playPcm(p.inlineData.data);
+  }
+  if (sc.outputTranscription?.text) (cur.bot ??= line("bot", "bot")).textContent += sc.outputTranscription.text;
+  if (sc.turnComplete) cur = {};
+}
+
+function cleanup() {
+  try { node && node.disconnect(); } catch {} stream && stream.getTracks().forEach(t => t.stop());
+  try { micCtx && micCtx.close(); } catch {} try { outCtx && outCtx.close(); } catch {}
+  stopPlayback(); node = stream = micCtx = outCtx = null; $("go").disabled = false; $("stop").disabled = true;
+}
+$("go").onclick = start;
+$("stop").onclick = () => { try { ws.close(1000); } catch {} cleanup(); status("Stopped"); };
+</script>
+</body>
+</html>

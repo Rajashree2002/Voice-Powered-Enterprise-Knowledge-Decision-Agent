@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manu console — your manufacturing assistant</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23070B08'/%3E%3Cg fill='%238FBE7E'%3E%3Crect x='7' y='12' width='3' height='8' rx='1.5'/%3E%3Crect x='12.5' y='7' width='3' height='18' rx='1.5'/%3E%3Crect x='18' y='10' width='3' height='12' rx='1.5'/%3E%3Crect x='23.5' y='13.5' width='3' height='5' rx='1.5'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+:root{
+  --ink:#070B08; --panel:#0D140F; --panel2:#111A13; --raised:#141E16;
+  --line:rgba(143,190,126,.13); --line2:rgba(143,190,126,.22);
+  --t1:#E7F0E2; --t2:#93A78D; --t3:#7A8D74;
+  --sage:#8FBE7E; --sage-dim:#5E8A52;
+  --good:#7FC46A; --warn:#D9B45C; --hot:#D98257;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#050706;color:var(--t1);font-family:'Quicksand',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.app{display:grid;grid-template-columns:238px 1fr;min-height:100vh;background:var(--ink)}
+
+/* ── rail ── */
+.rail{background:var(--panel);border-right:1px solid var(--line);padding:26px 14px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:11px;padding:0 10px 2px}
+.mark{width:32px;height:32px;border-radius:10px;background:rgba(143,190,126,.14);border:1px solid var(--line2);display:flex;align-items:flex-end;justify-content:center;gap:2.5px;padding-bottom:9px}
+.mark i{width:3px;border-radius:2px;background:var(--sage);display:block}
+.brand b{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.tag{font-family:'Mukta',sans-serif;font-size:10px;letter-spacing:.18em;color:var(--t3);padding:7px 10px 22px;font-weight:500}
+.sect{font-family:'Mukta',sans-serif;font-size:10px;letter-spacing:.17em;color:var(--t3);padding:0 10px 10px;font-weight:600}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{all:unset;display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:11px;cursor:pointer;font-size:14.5px;font-weight:500;color:var(--t2);transition:.15s}
+.nav button:hover{color:var(--t1);background:rgba(143,190,126,.05)}
+.nav button[aria-current="true"]{background:rgba(143,190,126,.13);color:#D8EFC9}
+.nav svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.pip{margin-left:auto;font-family:'Mukta',sans-serif;font-size:11px;font-weight:600;background:rgba(217,130,87,.17);color:var(--hot);padding:2px 7px;border-radius:999px}
+.ws{margin-top:auto;border:1px solid var(--line);border-radius:14px;padding:13px 14px;background:var(--panel2)}
+.ws em{font-style:normal;font-family:'Mukta',sans-serif;font-size:10px;letter-spacing:.15em;color:var(--t3);font-weight:600}
+.ws b{display:block;font-size:14.5px;font-weight:600;margin-top:5px}
+.ws span{display:block;font-family:'Mukta',sans-serif;font-size:12.5px;color:var(--t2);margin-top:2px}
+
+/* ── main ── */
+.main{display:flex;flex-direction:column;min-width:0}
+.top{display:flex;align-items:center;gap:12px;padding:19px 32px;border-bottom:1px solid var(--line);font-family:'Mukta',sans-serif;font-size:13px;color:var(--t2)}
+.top .sp{flex:1}
+.chip{border:1px solid var(--line2);border-radius:999px;padding:6px 13px;font-family:'Quicksand';font-size:12.5px;font-weight:500;color:var(--t2);background:rgba(143,190,126,.04)}
+.chip.on{background:rgba(143,190,126,.14);color:#D8EFC9;border-color:transparent}
+.body{padding:30px 32px 56px;overflow:auto}
+.eyebrow{font-family:'Mukta',sans-serif;font-size:10.5px;letter-spacing:.17em;color:var(--sage-dim);font-weight:600}
+h1{font-size:30px;font-weight:500;letter-spacing:-.015em;margin:9px 0 7px}
+.lead{font-family:'Mukta',sans-serif;font-weight:300;font-size:15.5px;color:var(--t2);max-width:640px}
+
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:26px 0}
+.tile{background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:17px 18px}
+.tile em{font-style:normal;font-family:'Mukta',sans-serif;font-size:10.5px;letter-spacing:.13em;color:var(--t3);font-weight:600;display:block;min-height:26px}
+.tile b{display:block;font-size:31px;font-weight:600;letter-spacing:-.02em;margin-top:8px}
+.tile span{display:block;font-family:'Mukta',sans-serif;font-size:12px;color:var(--t2);margin-top:6px}
+.up{color:var(--good)} .dn{color:var(--hot)}
+
+.grid{display:grid;gap:16px}
+.g23{grid-template-columns:1.55fr 1fr}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:18px;padding:20px 22px}
+.card h2{font-size:17px;font-weight:600;letter-spacing:-.005em}
+.card .sub{font-family:'Mukta',sans-serif;font-weight:300;font-size:13px;color:var(--t2);margin-top:4px}
+
+table{width:100%;border-collapse:collapse;margin-top:14px;font-family:'Mukta',sans-serif}
+th{text-align:left;font-size:10.5px;letter-spacing:.13em;color:var(--t3);font-weight:600;padding:0 10px 11px;border-bottom:1px solid var(--line)}
+td{padding:13px 10px;border-bottom:1px solid var(--line);font-size:13.5px;color:var(--t2);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td b{display:block;font-family:'Quicksand';font-size:14px;font-weight:600;color:var(--t1)}
+td small{display:block;font-size:12px;color:var(--t3);margin-top:3px}
+.st{display:inline-block;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.st.ok{background:rgba(127,196,106,.14);color:var(--good)}
+.st.esc{background:rgba(217,130,87,.15);color:var(--hot)}
+.st.rev{background:rgba(217,180,92,.14);color:var(--warn)}
+.st.neu{background:rgba(143,190,126,.08);color:var(--t2)}
+
+.bars{display:flex;align-items:flex-end;gap:11px;height:148px;margin-top:20px}
+.bar{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px}
+.bar u{width:100%;border-radius:7px 7px 2px 2px;background:rgba(143,190,126,.22);display:block}
+.bar.pk u{background:var(--sage)}
+.bar em{font-style:normal;font-family:'Mukta',sans-serif;font-size:11.5px;color:var(--t3)}
+.bar i{font-style:normal;font-family:'Mukta',sans-serif;font-size:12px;font-weight:600;color:var(--t2)}
+
+.topic{margin-top:16px}
+.topic div{margin-bottom:14px}
+.topic .r{display:flex;justify-content:space-between;font-family:'Mukta',sans-serif;font-size:13.5px;margin-bottom:6px}
+.topic .r b{font-weight:500;color:var(--t1)}
+.topic .t{height:5px;border-radius:3px;background:rgba(143,190,126,.09)}
+.topic .t i{display:block;height:5px;border-radius:3px;background:var(--sage-dim)}
+.topic div:first-child .t i{background:var(--sage)}
+
+.gaps a{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line);text-decoration:none;color:inherit}
+.gaps a:last-child{border-bottom:0}
+.gaps b{font-size:14px;font-weight:600}
+.gaps small{display:block;font-family:'Mukta',sans-serif;font-size:12.5px;color:var(--t2);margin-top:2px}
+.gaps span{margin-left:auto;font-family:'Mukta',sans-serif;font-size:12.5px;color:var(--t3);white-space:nowrap}
+
+.health b{font-size:38px;font-weight:600;letter-spacing:-.02em}
+.health p{font-family:'Mukta',sans-serif;font-size:13.5px;color:var(--t2);margin-top:3px}
+.health ul{list-style:none;margin-top:16px;font-family:'Mukta',sans-serif;font-size:13.5px;color:var(--t2)}
+.health li{padding:7px 0;display:flex;gap:9px;align-items:center}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+
+.drop{border:1.5px dashed var(--line2);border-radius:18px;padding:30px;text-align:center;background:rgba(143,190,126,.03);margin-top:24px}
+.drop b{font-size:17px;font-weight:600}
+.drop p{font-family:'Mukta',sans-serif;font-weight:300;font-size:13.5px;color:var(--t2);margin-top:6px}
+.drop small{display:block;font-family:'Mukta',sans-serif;font-size:12px;color:var(--t3);margin-top:12px}
+.btn{all:unset;box-sizing:border-box;display:inline-block;margin-top:16px;background:var(--sage);color:#0A130B;font-weight:600;font-size:14px;padding:11px 22px;border-radius:999px;cursor:pointer}
+.btn.ghost{background:transparent;border:1px solid var(--line2);color:var(--t1)}
+
+.filters{display:flex;gap:9px;align-items:center;margin-top:20px}
+.fi{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:11px 14px;font-family:'Mukta',sans-serif;font-size:13.5px;color:var(--t3)}
+.fs{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:11px 15px;font-family:'Mukta',sans-serif;font-size:13.5px;color:var(--t2);white-space:nowrap}
+
+.pr{border:1px solid var(--line);border-radius:16px;padding:17px 19px;margin-bottom:12px;background:var(--panel)}
+.pr .h{display:flex;align-items:flex-start;gap:14px}
+.pr b{font-size:15px;font-weight:600}
+.pr small{display:block;font-family:'Mukta',sans-serif;font-size:12.5px;color:var(--t3);margin-top:3px}
+.pr .issue{font-family:'Mukta',sans-serif;font-size:13.5px;color:var(--warn);margin-top:12px;padding-top:12px;border-top:1px solid var(--line);display:flex;gap:9px;align-items:flex-start}
+.pr .acts{display:flex;gap:9px;margin-top:14px}
+.sm{all:unset;font-size:12.5px;font-weight:600;padding:8px 16px;border-radius:999px;cursor:pointer;border:1px solid var(--line2);color:var(--t1)}
+.sm.pri{background:var(--sage);color:#0A130B;border-color:var(--sage)}
+.hide{display:none}
+.foot{font-family:'Mukta',sans-serif;font-size:12px;color:var(--t3);margin-top:26px}
+
+.login{min-height:100vh;display:grid;place-items:center;background:var(--ink)}
+.login form{width:min(380px,90vw);background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:30px}
+.login h1{font-size:24px;margin:0 0 4px}.login p{color:var(--t2);font-family:'Mukta',sans-serif;font-size:14px;margin-bottom:18px}
+label{display:block;font-family:'Mukta',sans-serif;font-size:12px;letter-spacing:.08em;color:var(--t3);margin:12px 0 6px}
+input,select,textarea{width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:11px;padding:11px 14px;color:var(--t1);font:inherit;font-size:14px}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--sage);outline-offset:2px}
+.err{color:var(--hot);font-family:'Mukta',sans-serif;font-size:13px;margin-top:12px;min-height:18px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.btn.sm{padding:7px 15px;font-size:13px;margin-top:0}
+.btn.danger{background:transparent;border:1px solid var(--hot);color:var(--hot)}
+pre.steps{white-space:pre-wrap;font-family:'Mukta',sans-serif;font-size:13px;color:var(--t2);margin-top:10px}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--raised);border:1px solid var(--line2);padding:11px 20px;border-radius:999px;font-size:14px}
+[hidden]{display:none!important}
+</style></head><body>
+<div class="login" id="login"><form id="lf"><h1>Manu console</h1><p>Your manufacturing assistant. Sign in to review what Manu is allowed to say.</p>
+<label for="u">User ID</label><input id="u" autocomplete="username" required>
+<label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required>
+<div class="err" id="lerr" role="alert"></div><button class="btn" style="width:100%;text-align:center;margin-top:8px">Sign in</button></form></div>
+<div class="app" id="app" hidden>
+ <aside class="rail"><div class="brand"><div class="mark"><i style="height:7px"></i><i style="height:14px"></i><i style="height:10px"></i><i style="height:5px"></i></div><b>Manu</b></div><div class="tag">CONSOLE</div>
+  <div class="sect">WORKSPACE</div><nav class="nav" id="nav"></nav>
+  <div class="ws"><em>SIGNED IN</em><b id="who"></b><span id="role"></span><button class="btn ghost sm" id="out" style="margin-top:12px">Sign out</button></div></aside>
+ <main class="main"><div class="top"><span id="crumb"></span><span class="sp"></span><span class="chip" id="sample"></span></div><div class="body" id="body"></div></main></div>
+<div class="toast" id="toast" hidden></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let TOKEN=sessionStorage.getItem('ct'), ME=null;
+const RANK={viewer:1,supervisor:2,admin:3}, can=r=>ME&&RANK[ME.role]>=RANK[r];
+function toast(t){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,3500)}
+async function api(path,opt={}){
+  const h={...(opt.headers||{})}; if(TOKEN)h.Authorization='Bearer '+TOKEN; if(opt.json){h['Content-Type']='application/json';opt.body=JSON.stringify(opt.json)}
+  const r=await fetch('/console/api'+path,{...opt,headers:h});
+  if(r.status===401&&TOKEN){signout();throw new Error('Signed out')}
+  const d=await r.json().catch(()=>({})); if(!r.ok){const m=d.detail; throw new Error(typeof m==='string'?m:(m&&m.message)||'Request failed')}
+  return d}
+const when=ts=>new Date(ts*1000).toLocaleString([], {dateStyle:'medium',timeStyle:'short'});
+const pill=(o)=>({resolved:['ok','Resolved from manual'],work_order:['rev','Work order raised'],escalated:['esc','Escalated'],unanswered:['esc','No source'],idle:['neu','No questions'],
+  approved:['ok','Approved'],needs_review:['rev','Needs review'],superseded:['neu','Superseded'],retired:['esc','Retired'],rejected:['esc','Rejected'],uploaded:['neu','Uploaded']}[o]||['neu',o]);
+const P=o=>{const [c,t]=pill(o);return `<span class="st ${c}">${esc(t)}</span>`};
+const NAV=[['live','Live'],['overview','Overview'],['sessions','Sessions'],['procedures','Procedures'],['documents','Documents'],['audit','Audit log'],['people','People']];
+let cur='live';
+function nav(){ $('nav').innerHTML=NAV.filter(([k])=>k!=='people'||can('admin')).map(([k,l])=>`<button data-k="${k}" ${k===cur?'aria-current="true"':''}>${l}</button>`).join('');
+  $('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.k)); }
+async function go(k){cur=k;nav();$('crumb').textContent=NAV.find(n=>n[0]===k)[1];$('body').innerHTML='<p class="lead">Loading…</p>';
+  try{$('body').innerHTML=await V[k]()}catch(e){$('body').innerHTML=`<p class="err">${esc(e.message)}</p>`;return}
+  AFTER[k]&&AFTER[k]()}
+const AFTER={};
+// ---- live: events pushed by the server the moment the worker app writes them ----
+const LIVE={buf:[],sessions:{},es:null,ok:false,t:null,last:0,poll:null};
+const EVT={utterance:['Worker said','neu'],session_started:['Session started','neu'],procedure_started:['Walkthrough started','ok'],runner_blocked:['Lockout gate waiting','rev'],
+  procedure_ended:['Walkthrough ended','ok'],answer_from:['Answered from manuals','ok'],answer_from_passages:['Answered from manuals','ok'],no_source:['No source found','esc'],
+  submitted:['Work order submitted','rev'],conversation_ended:['Conversation ended','neu'],draft_created:['Work order drafted','rev'],confirmed:['Confirmed','ok'],declined:['Declined','neu']};
+function shortDetail(e){ let d=e.detail; try{ const j=JSON.parse(d); if(j&&typeof j==='object'){ if(j.docs) return j.docs.map(x=>x.join(' p')).join(', '); if(j.machine) return 'machine '+j.machine; if(j.ref) return j.ref; return Object.entries(j).slice(0,3).map(([k,v])=>k+': '+(typeof v==='object'?JSON.stringify(v):v)).join(' · ') } }catch{} return String(d??'').slice(0,160) }
+function liveIngest(rows){ for(const e of rows){ if(e.id<=LIVE.last) continue; LIVE.last=e.id; if(e.event==='turn_ms') continue; LIVE.buf.push(e); const s=LIVE.sessions[e.session_id]||(LIVE.sessions[e.session_id]={sid:e.session_id,worker:e.worker,machine:'',last:'',state:'idle',ts:0,turns:0});
+    s.ts=e.ts; if(e.event==='session_started'){ try{s.machine=JSON.parse(e.detail).machine||''}catch{} } if(e.event==='utterance'){ s.last=e.detail; s.turns++; s.state='talking' }
+    if(e.event==='procedure_started'){ s.state='walkthrough' } if(e.event==='runner_blocked'){ s.state='waiting for lockout yes' } if(e.event==='procedure_ended'){ s.state='idle' }
+    if(e.event==='conversation_ended'){ s.state='ended' } if(e.event==='submitted'){ s.state='work order submitted' } }
+  LIVE.buf=LIVE.buf.slice(-300) }
+function liveHtml(){
+  const now=Date.now()/1000, ss=Object.values(LIVE.sessions).sort((a,b)=>b.ts-a.ts).slice(0,8);
+  const act=ss.filter(x=>x.state!=='ended'&&now-x.ts<120).length;
+  return `<div class="eyebrow">LIVE</div><h1>Happening now</h1><p class="lead"><span class="dot" style="display:inline-block;background:${LIVE.ok?'var(--good)':'var(--hot)'};margin-right:8px"></span>${LIVE.ok?'Connected: events appear the moment a worker speaks.':'Reconnecting…'}</p>
+  <div class="tiles" style="grid-template-columns:repeat(3,1fr)"><div class="tile"><em>ACTIVE CONVERSATIONS</em><b>${act}</b><span>in the last two minutes</span></div><div class="tile"><em>EVENTS THIS VISIT</em><b>${LIVE.buf.length}</b><span>since you opened the console</span></div><div class="tile"><em>LAST EVENT</em><b style="font-size:22px">${LIVE.buf.length?esc(new Date(LIVE.buf[LIVE.buf.length-1].ts*1000).toLocaleTimeString()):'—'}</b><span>${LIVE.buf.length?esc((EVT[LIVE.buf[LIVE.buf.length-1].event]||[LIVE.buf[LIVE.buf.length-1].event])[0]):'waiting'}</span></div></div>
+  <div class="grid g23"><div class="card"><h2>Event feed</h2><p class="sub">Newest first. Everything here is also in the audit log.</p><table id="feed"><tr><th>TIME</th><th>WORKER</th><th>EVENT</th><th>DETAIL</th></tr>${LIVE.buf.slice().reverse().slice(0,60).map(e=>{const [l,c]=EVT[e.event]||[e.event,'neu'];return `<tr><td>${esc(new Date(e.ts*1000).toLocaleTimeString())}</td><td>${esc(e.worker)}</td><td><span class="st ${c}">${esc(l)}</span></td><td style="word-break:break-word">${esc(shortDetail(e))}</td></tr>`}).join('')||'<tr><td colspan="4">Nothing yet. Talk to the helper and it shows up here.</td></tr>'}</table></div>
+  <div class="card"><h2>Conversations</h2><p class="sub">Latest activity per session.</p><div class="gaps">${ss.map(x=>`<a><div><b>${esc(x.worker)}${x.machine?' · '+esc(x.machine):''}</b><small>${esc(String(x.last||'—').slice(0,70))}</small></div><span>${esc(x.state)}<br>${esc(new Date(x.ts*1000).toLocaleTimeString())}</span></a>`).join('')||'<p class="sub">No conversations yet.</p>'}</div></div></div>` }
+function liveRender(){ if(cur==='live'&&$('body')&&!$('body').querySelector('input:focus')){ const y=$('body').scrollTop; $('body').innerHTML=liveHtml(); $('body').scrollTop=y } }
+function startLive(){ if(LIVE.es||!TOKEN) return; LIVE.poll=setInterval(livePoll,3000); const es=new EventSource('/console/api/live?token='+encodeURIComponent(TOKEN)); LIVE.es=es;
+  es.onopen=()=>{LIVE.ok=true; liveRender()}; es.onerror=()=>{LIVE.ok=false; liveRender()};
+  es.addEventListener('hello',m=>{ LIVE.buf=[]; LIVE.sessions={}; LIVE.last=0; liveIngest(JSON.parse(m.data)); LIVE.ok=true; liveRender() });
+  es.addEventListener('audit',m=>{ liveIngest(JSON.parse(m.data)); LIVE.ok=true;
+    if(cur==='live') liveRender(); else if(['overview','sessions','procedures','documents','audit'].includes(cur)){ clearTimeout(LIVE.t); LIVE.t=setTimeout(()=>{ if(!document.querySelector('#body input:focus, #body select:focus')) go(cur) },1500) } }) }
+async function livePoll(){ try{ const before=LIVE.last; const r=await fetch('/console/api/live/since?after='+LIVE.last+'&token='+encodeURIComponent(TOKEN)); if(!r.ok) return; const rows=await r.json(); if(rows.length){ liveIngest(rows); if(cur==='live') liveRender(); else if(['overview','sessions','procedures','documents','audit'].includes(cur)){ clearTimeout(LIVE.t); LIVE.t=setTimeout(()=>{ if(!document.querySelector('#body input:focus, #body select:focus')) go(cur) },1500) } } if(!LIVE.ok){LIVE.ok=true; liveRender()} }catch{ if(LIVE.ok){LIVE.ok=false; liveRender()} } }
+function stopLive(){ if(LIVE.es){LIVE.es.close();LIVE.es=null} clearInterval(LIVE.poll); LIVE.poll=null; LIVE.ok=false }
+const V={
+ async live(){ return liveHtml() },
+ async overview(){const o=await api('/overview'); $('sample').textContent=o.sample_marked?`${o.sample_marked} documents marked sample data`:'';
+  const t=(l,v,s)=>`<div class="tile"><em>${l}</em><b>${esc(v)}</b><span>${esc(s)}</span></div>`;
+  const maxT=Math.max(1,...o.topics.map(x=>x[1]));
+  return `<div class="eyebrow">OVERVIEW</div><h1>Is it working?</h1><p class="lead">Resolution first: sessions say the helper is used; resolution says it is working.</p>
+  <div class="tiles">${t('RESOLVED WITHOUT A SUPERVISOR',o.resolved_without_supervisor==null?'—':o.resolved_without_supervisor+'%','of sessions with a question')}${t('SESSIONS',o.sessions,'with at least one question')}
+  ${t('MEDIAN TURN',o.latency_ms.p50==null?'—':Math.round(o.latency_ms.p50)+' ms','server time; p95 '+(o.latency_ms.p95==null?'—':Math.round(o.latency_ms.p95)+' ms'))}${t('NEEDS REVIEW',o.needs_review,'procedures awaiting a supervisor')}</div>
+  <div class="grid g23"><div class="card"><h2>Most asked about</h2><div class="topic">${o.topics.map(([k,n])=>`<div><div class="r"><b>${esc(k)}</b><span>${n}</span></div><div class="t"><i style="width:${n/maxT*100}%"></i></div></div>`).join('')||'<p class="sub">Nothing yet.</p>'}</div></div>
+  <div class="card"><h2>Questions it could not answer</h2><p class="sub">Each is a gap in the manuals, not a model failure.</p><div class="gaps">${o.unanswered.map(u=>`<a><div><b>${esc(u.detail)}</b></div><span>${u.n}×</span></a>`).join('')||'<p class="sub">None.</p>'}</div></div></div>
+  <p class="lead" style="margin-top:18px">Documents: ${Object.entries(o.documents).map(([k,v])=>v+' '+k.replace('_',' ')).join(', ')} · ${o.identifiers} identifiers indexed.</p>`},
+ async sessions(){const rows=await api('/sessions');
+  return `<div class="eyebrow">SESSIONS</div><h1>Conversations</h1><div class="card"><table><tr><th>WHEN</th><th>WORKER</th><th>MACHINE</th><th>FIRST QUESTION</th><th>SOURCE</th><th>LANGUAGE</th><th>OUTCOME</th></tr>
+  ${rows.map(r=>`<tr data-s="${esc(r.session_id)}" style="cursor:pointer"><td>${when(r.ts)}</td><td>${esc(r.worker)}</td><td>${esc(r.machine||'—')}</td><td><b>${esc(r.first||'—')}</b><small>${r.turns} turns${r.flagged?' · flagged':''}</small></td><td>${esc(r.source||'—')}</td><td>${esc(r.language)}</td><td>${P(r.outcome)}</td></tr>`).join('')}</table></div><div id="sd"></div>`},
+ async procedures(){const rows=await api('/procedures');
+  return `<div class="eyebrow">PROCEDURES</div><h1>Review queue</h1><p class="lead">Only exceptions the validator found, most serious first. Nothing here answers workers until approved.</p>
+  ${rows.map(p=>`<div class="pr" data-p="${esc(p.id)}"><div class="h"><div><b>${esc(p.doc_id)} v${esc(p.doc_version)} · §${esc(p.section_ref)} ${esc(p.title)}</b><small>${p.steps.length} steps · ${esc((p.applies_to_codes||[]).join(', ')||'no alarm code')}</small></div><span style="margin-left:auto">${P(p.status)}</span></div>
+  ${p.findings.map(f=>`<div class="issue"><span class="st rev">${esc(f.severity)}</span><span>${esc(f.detail)}</span></div>`).join('')}
+  <pre class="steps">${p.steps.map(s=>s.n+'. '+esc(s.instruction)+(s.safety?'  [safety]':'')).join('\n')}</pre>
+  ${can('supervisor')?`<div class="acts"><button class="btn sm" data-a="approve">Approve</button><button class="btn sm danger" data-a="reject">Reject</button></div>`:''}</div>`).join('')||'<div class="card"><h2>All clear</h2><p class="sub">No procedures are waiting for review.</p></div>'}`},
+ async documents(){const rows=await api('/documents');
+  return `<div class="eyebrow">DOCUMENTS</div><h1>The corpus</h1>
+  ${can('admin')?`<div class="drop"><b>Upload a new document or version</b><p>It enters review. The current version keeps answering until you approve the new one.</p><input type="file" id="up" accept="application/pdf" style="max-width:320px;margin-top:12px"></div>`:''}
+  <div class="card" style="margin-top:18px"><table><tr><th>DOCUMENT</th><th>VERSION</th><th>STATUS</th><th>PROCEDURES</th><th></th></tr>
+  ${rows.map(d=>`<tr data-d="${esc(d.doc_id)}" data-v="${esc(d.version)}"><td><b>${esc(d.doc_id)}</b><small>${esc(d.title)}${d.sample_marking?' · sample data':''}</small></td><td>${esc(d.version)}</td><td>${P(d.status)}</td><td>${d.procedures}${d.procedures_open?` · ${d.procedures_open} open`:''}</td>
+  <td class="row">${can('supervisor')&&d.status==='needs_review'?'<button class="btn sm" data-a="approve">Approve</button>':''}${can('admin')&&['approved','superseded','needs_review'].includes(d.status)?'<button class="btn sm danger" data-a="retire">Retire</button>':''}<button class="btn sm ghost" data-a="figs">Figures</button></td></tr>`).join('')}</table></div><div id="figs"></div>`},
+ async audit(){const ev=new URLSearchParams(location.hash.slice(1)).get('event')||''; const rows=await api('/audit'+(ev?'?event='+encodeURIComponent(ev):''));
+  return `<div class="eyebrow">AUDIT LOG</div><h1>What happened, in order</h1><p class="lead">Append-only. Nothing here can be edited or deleted, by anyone.</p>
+  <div class="filters"><input id="evf" placeholder="Filter by event, e.g. submitted" value="${esc(ev)}"></div>
+  <div class="card"><table><tr><th>WHEN</th><th>WHO</th><th>EVENT</th><th>DETAIL</th></tr>${rows.map(r=>`<tr><td>${when(r.ts)}</td><td>${esc(r.worker)}</td><td>${esc(r.event)}</td><td style="word-break:break-word">${esc(r.detail)}</td></tr>`).join('')}</table></div>`},
+ async people(){const rows=await api('/people');
+  return `<div class="eyebrow">PEOPLE</div><h1>Users and roles</h1><div class="card"><table><tr><th>NAME</th><th>ID</th><th>KIND</th><th>ROLE</th><th>WORK AREA</th><th></th></tr>
+  ${rows.map(p=>`<tr data-u="${esc(p.user_id)}"><td><b>${esc(p.name)}</b></td><td>${esc(p.user_id)}</td><td>${esc(p.kind)}</td><td>${esc(p.role)}</td><td>${esc(p.work_area||'—')}</td><td class="row">${p.kind==='worker'&&p.active?'<button class="btn sm ghost" data-a="token">Pairing token</button>':''}<button class="btn sm ghost" data-a="${p.active?'off':'on'}">${p.active?'Deactivate':'Activate'}</button></td></tr>`).join('')}</table></div>
+  <div class="card" style="margin-top:16px"><h2>Add a person</h2><form id="pf" class="row" style="margin-top:12px"><input id="pn" placeholder="Name" required style="flex:1"><select id="pk"><option value="worker">Worker</option><option value="console">Console user</option></select><select id="pr"></select><input id="pa" placeholder="Work area" style="flex:1"><input id="pp" type="password" placeholder="Password (console users, 10+ characters)" style="flex:1" autocomplete="new-password"><button class="btn sm">Add</button></form></div>`}
+};
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-a]'); const tr=e.target.closest('tr[data-s]');
+  try{
+  if(b){ const a=b.dataset.a, pr=b.closest('.pr'), dr=b.closest('tr[data-d]'), ur=b.closest('tr[data-u]');
+    if(pr){ await api(`/procedures/${pr.dataset.p}/${a}`,{method:'POST'}); toast(a==='approve'?'Approved':'Rejected'); go('procedures') }
+    else if(dr){ const d=dr.dataset.d,v=dr.dataset.v;
+      if(a==='approve'){ try{await api(`/documents/${d}/${v}/approve`,{method:'POST'});toast('Version approved; the previous one is superseded')}catch(x){ if(/identifier/.test(x.message)&&confirm(x.message+'\n\nApprove anyway?')) {await api(`/documents/${d}/${v}/approve?acknowledge_lost=true`,{method:'POST'});toast('Approved')} else throw x} go('documents') }
+      if(a==='retire'&&confirm(`Retire ${d} v${v}? It stops answering workers immediately.`)){ await api(`/documents/${d}/${v}/retire`,{method:'POST'}); toast('Retired'); go('documents') }
+      if(a==='figs'){ const f=await api(`/documents/${d}/${v}/figures`); $('figs').innerHTML=`<div class="card" style="margin-top:16px"><h2>Figures in ${esc(d)} v${esc(v)}</h2><table><tr><th>PAGE</th><th>TYPE</th><th>CAPTION</th><th></th></tr>${f.map(x=>`<tr data-f="${esc(x.id)}"><td>${x.page}</td><td>${esc(x.kind)}${x.overridden?' (overridden; was '+esc(x.region_kind_auto)+')':''}</td><td>${esc(x.caption||'')}</td><td>${can('supervisor')?`<select class="rk" aria-label="Reclassify figure"><option value="">Reclassify…</option><option>photo</option><option>lineart</option><option>colour_semantic</option><option>mixed</option></select>`:''}</td></tr>`).join('')||'<tr><td colspan=4>No raster or drawn figures.</td></tr>'}</table></div>` } }
+    else if(ur){ const id=ur.dataset.u; if(a==='token'){ const t=await api(`/people/${id}/worker-token`,{method:'POST'}); prompt('Pairing token for this worker (shown once):',t.token) } else { await api(`/people/${id}`,{method:'PATCH',json:{active:a==='on'}}); go('people') } }
+  } else if(tr){ const d=await api('/sessions/'+tr.dataset.s); $('sd').innerHTML=`<div class="card" style="margin-top:16px"><div class="row"><h2>Session</h2>${can('supervisor')?'<button class="btn sm ghost" id="flag">Flag for review</button>':''}</div><table>${d.events.filter(x=>x.event!=='turn_ms').map(x=>`<tr><td>${when(x.ts)}</td><td>${esc(x.event)}</td><td style="word-break:break-word">${esc(x.detail)}</td></tr>`).join('')}</table></div>`;
+    const f=$('flag'); if(f) f.onclick=async()=>{const n=prompt('Note for the reviewer:');if(n!==null){await api(`/sessions/${tr.dataset.s}/flag`,{method:'POST',json:{note:n}});toast('Flagged')}} }
+  }catch(x){toast(x.message)} });
+document.addEventListener('change',async e=>{
+  try{ if(e.target.id==='up'&&e.target.files[0]){ const fd=new FormData(); fd.append('file',e.target.files[0]); const r=await api('/documents',{method:'POST',body:fd}); toast(`${r.doc_id} v${r.version} uploaded — ${r.procedures} procedures await review`); go('documents') }
+  if(e.target.classList.contains('rk')&&e.target.value){ await api(`/figures/${e.target.closest('tr').dataset.f}/reclassify`,{method:'POST',json:{kind:e.target.value}}); toast('Figure re-rendered') } }catch(x){toast(x.message)} });
+document.addEventListener('input',e=>{ if(e.target.id==='evf'){clearTimeout(AFTER.t);AFTER.t=setTimeout(()=>{location.hash='event='+encodeURIComponent(e.target.value);go('audit')},400)} });
+document.addEventListener('submit',async e=>{ if(e.target.id==='pf'){ e.preventDefault(); try{ await api('/people',{method:'POST',json:{name:$('pn').value,kind:$('pk').value,role:$('pr').value,work_area:$('pa').value,password:$('pp').value||null}}); toast('Added'); go('people') }catch(x){toast(x.message)} } });
+document.addEventListener('change',e=>{ if(e.target.id==='pk'){ fillRoles() } });
+function fillRoles(){const k=$('pk'); if(!k)return; $('pr').innerHTML=(k.value==='worker'?['operator','technician']:['viewer','supervisor','admin']).map(r=>`<option>${r}</option>`).join('')}
+AFTER.people=fillRoles;
+$('lf').onsubmit=async e=>{e.preventDefault();$('lerr').textContent='';try{const r=await api('/login',{method:'POST',json:{user_id:$('u').value,password:$('p').value}});TOKEN=r.token;sessionStorage.setItem('ct',TOKEN);await boot()}catch(x){$('lerr').textContent=x.message}};
+function signout(){stopLive();TOKEN=null;ME=null;sessionStorage.removeItem('ct');$('app').hidden=true;$('login').hidden=false}
+$('out').onclick=signout;
+async function boot(){ if(!TOKEN)return; try{ME=await api('/me')}catch{return signout()} $('login').hidden=true;$('app').hidden=false;$('who').textContent=ME.name;$('role').textContent=ME.role;go('live'); startLive() }
+boot();
+</script></body></html>

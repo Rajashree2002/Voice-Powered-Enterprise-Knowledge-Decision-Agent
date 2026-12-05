@@ -1,0 +1,13 @@
+<!doctype html><meta charset=utf-8><title>wake harness</title>
+<script type="importmap">{"imports":{"onnxruntime-web":"./vendor/ort/ort.min.mjs"}}</script>
+<script type="module">
+import { WakeWordEngine } from './vendor/oww/WakeWordEngine.js';
+const FILES={hey_mycroft:'hey_mycroft_v0.1.onnx'};
+window.makeEngine=async(kw,base)=>{ const e=new WakeWordEngine({keywords:[kw],modelFiles:FILES,baseAssetUrl:base,detectionThreshold:window.TH||0.6,cooldownMs:0,ortWasmPath:new URL('./vendor/ort/',location.href).href}); await e.load(); window._e=e; window._hits=[]; window._n=0; e.on('detect',d=>window._hits.push(window._n)); return true; };
+window.score=async(b64,kw)=>{ const bin=atob(b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+  const f=new Float32Array(u.buffer), out=[], e=window._e;
+  for(let i=0;i+1280<=f.length;i+=1280){ await e._processChunk(f.subarray(i,i+1280)); window._n++; out.push(e._keywordModels[kw].scores.slice(-1)[0]); }
+  return out; };
+window.reset=()=>{ window._e._resetState(); window._hits=[]; window._n=0; };
+window.hits=()=>window._hits;
+</script>

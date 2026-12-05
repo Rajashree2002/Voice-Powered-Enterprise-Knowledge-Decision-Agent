@@ -1,0 +1,7 @@
+# Keep data files byte-for-byte (no line-ending conversion)
+*.pdf binary
+*.db binary
+*.png binary
+*.wasm binary
+*.onnx binary
+*.wav binary

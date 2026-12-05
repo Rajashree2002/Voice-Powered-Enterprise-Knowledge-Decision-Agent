@@ -1,0 +1,10 @@
+pymupdf
+fastapi
+uvicorn[standard]
+rank-bm25
+pillow
+numpy
+bcrypt
+google-genai
+pytest
+httpx
