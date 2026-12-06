@@ -1,0 +1,20 @@
+Manu - your manufacturing assistant
+===================================
+
+Folder layout
+  manu/                 the app (servers, brain wrapper, UI, plant.db)
+  manu/plant_helper/    the original brain package that brain.py imports (found automatically beside the app)
+  manu/input/           source spares and work-order CSVs used by spares.py / ingest_all.py
+
+Run (Windows PowerShell, from inside the manu folder)
+  py -3 -m venv .venv
+  .venv\Scripts\pip install -r requirements.txt -r plant_helper\requirements.txt
+  copy .env.example .env      # then fill in GEMINI_API_KEY, CONSOLE_ADMIN_PASSWORD and, if you share it publicly, MANU_ACCESS_CODE
+  .venv\Scripts\python.exe -u app_server.py      # http://127.0.0.1:8811/ui/?machine=CNC-02&nowake
+  .venv\Scripts\python.exe -u console_server.py  # http://127.0.0.1:8812/console/  (user: admin)
+
+Public address (optional, Cloudflare quick tunnel; install cloudflared first)
+  cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8811   # worker app; visitors enter MANU_ACCESS_CODE
+  cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8812   # console; protected by the admin login
+
+More detail: README.md, ARCHITECTURE.md and handoff.md.

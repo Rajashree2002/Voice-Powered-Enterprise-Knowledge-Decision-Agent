@@ -1,0 +1,12 @@
+# Runtime packages for the Cloud Run image (same versions as the local .venv)
+google-genai==3.7.0
+fastapi==0.165.1
+starlette==1.10.0
+uvicorn==0.55.0
+pydantic==2.14.4
+python-multipart==0.0.34
+bcrypt==5.1.0
+rank-bm25==0.2.2
+numpy==2.5.5
+pymupdf==2.2
+pillow==13.0.0
