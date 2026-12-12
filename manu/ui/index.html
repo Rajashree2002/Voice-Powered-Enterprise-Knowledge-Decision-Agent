@@ -88,6 +88,10 @@ try{var q=new URLSearchParams(location.search);if(q.has('intro')||(!q.has('noint
     .say h1{font-size:19px}
   }
   .say{position:relative; z-index:3; text-align:center; padding:4px 56px 8px; min-height:118px; width:100%; max-width:1100px; margin:0 auto}
+  @media (min-width:721px){   /* manual panel open on a laptop: the reply stays in the left column, never under the panel */
+    .device:has(.doc.on) .say{max-width:none; margin:0; text-align:left; padding:4px calc(min(46%, 640px) + clamp(16px, 3.2%, 48px) + 28px) 8px clamp(24px, 4vw, 56px)}
+    .device:has(.doc.on) .say h1{font-size:clamp(19px, 1.9vw, 26px)}
+  }
   .say h1{font-size:clamp(22px,3vw,34px); font-weight:500; line-height:1.36; letter-spacing:-.005em; color:var(--t1)}
   .say h1.theirs{font-family:'Mukta',sans-serif; font-weight:300; color:var(--t2)}
   .say p{font-family:'Mukta',sans-serif; font-weight:300; font-size:clamp(14px,1.6vw,17px); color:var(--t2); margin-top:11px}
@@ -133,6 +137,9 @@ try{var q=new URLSearchParams(location.search);if(q.has('intro')||(!q.has('noint
   .tk[data-mode="raised"] .tk-ico{background:rgba(127,196,106,.18); border-color:rgba(127,196,106,.5); color:#A9E293}
   .tk[data-mode="raised"] .tk-only-draft, .tk[data-mode="draft"] .tk-only-raised{display:none}
   .tk[data-kind="procurement"] .tk-only-fault, .tk:not([data-kind="procurement"]) .tk-only-buy{display:none}
+  .tk-bar{height:3px; margin-top:14px; border-radius:2px; background:rgba(143,190,126,.55); transform-origin:left center}
+  .tk[data-mode="raised"] .tk-bar{animation:tkleft 5s linear forwards}
+  @keyframes tkleft{from{transform:scaleX(1)}to{transform:scaleX(0)}}
   .tk-type{display:inline-block; margin-left:8px; padding:1px 9px; border-radius:999px; font-size:11px; letter-spacing:.08em;
     border:1px solid rgba(143,190,126,.3); color:#B9D4AE; vertical-align:1px}
   .tk-items{list-style:none; display:grid; gap:7px}
@@ -311,6 +318,7 @@ try{var q=new URLSearchParams(location.search);if(q.has('intro')||(!q.has('noint
             <button class="tk-only-draft" id="tkno">Not yet</button>
             <button class="tk-only-raised" id="tkdone">Done</button>
           </div>
+          <div class="tk-bar tk-only-raised" id="tkbar" aria-hidden="true"></div>
         </section>
       </div>
   </div>
@@ -723,12 +731,15 @@ function ticketShow(mode, fields, extra){
   if(mode==='raised'){
     $('tkid').textContent = extra && extra.id || '';
     $('tktime').textContent = new Date().toLocaleString([], {dateStyle:'medium', timeStyle:'short'});
-    TK.timer = setTimeout(ticketHide, 15000);                      // the confirmation stays long enough to read, then goes by itself
+    TK.left = 5; $('tkdone').textContent = 'Done · closes in 5s';   // the confirmation closes by itself after 5 seconds, counting down on screen
+    const bar = $('tkbar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+    clearInterval(TK.tick); TK.tick = setInterval(() => { TK.left -= 1; if(TK.left > 0) $('tkdone').textContent = 'Done · closes in ' + TK.left + 's'; }, 1000);
+    TK.timer = setTimeout(ticketHide, 5000);
   }
   $('tkscrim').classList.add('on'); $('tkscrim').setAttribute('aria-hidden','false'); $('tkscrim').inert=false;
   setTimeout(()=>{ const b = mode==='raised' ? $('tkdone') : $('tkyes'); try{ b.focus({preventScroll:true}); }catch{} }, 60);
 }
-function ticketHide(){ clearTimeout(TK.timer); TK.mode=null; TK.token=null; $('tkscrim').classList.remove('on'); $('tkscrim').setAttribute('aria-hidden','true'); $('tkscrim').inert=true; }
+function ticketHide(){ clearTimeout(TK.timer); clearInterval(TK.tick); TK.mode=null; TK.token=null; $('tkscrim').classList.remove('on'); $('tkscrim').setAttribute('aria-hidden','true'); $('tkscrim').inert=true; }
 $('tkyes').onclick = ()=>{ if(TK.token){ $('tkyes').disabled=true; bridge.button('ui_confirm', TK.token).finally(()=>{ $('tkyes').disabled=false; }); } };
 $('tkno').onclick  = ()=>{ if(TK.token){ const t=TK.token; ticketHide(); bridge.button('ui_decline', t); } };
 $('tkdone').onclick = ticketHide;
@@ -737,16 +748,21 @@ let voice=null, wake=null, voiceKind='browser', wsRef=null;
 function onState(st){
   if(st==='resting'){ wake && wake.resume(); }
 }
+const FOOT_CONNECTING='Connecting…', FOOT_LISTENING='Listening — go ahead';
 async function onWake(send, why){
   if(bridge.live) return;
+  setMotion('thinking'); footEl.textContent=FOOT_CONNECTING;     // react to the tap at once: connecting takes a few seconds
   if(wake) await wake.pause();                     // one microphone at a time
   const ok = await bridge.start();
-  if(!ok) footEl.textContent='No microphone — you can type below';
+  if(!ok){ setMotion('resting'); if(footEl.textContent===FOOT_CONNECTING) footEl.textContent='Could not connect — tap to try again, or type below'; }
 }
 function apply(ev, base, send){
   switch(ev.type){
     case 'config': voiceKind = ev.voice; break;
-    case 'state': onState(ev.state); setMotion(ev.state); STATES[ev.state] && (STATES.showing.doc = !!lastFigure); $('doc').classList.toggle('on', (ev.state==='showing'||ev.state==='speakshow') && !!lastFigure); break;
+    case 'state': onState(ev.state); setMotion(ev.state);
+      if(ev.state==='listening'){ if([FOOT_CONNECTING, STATES.resting.foot, ''].includes(footEl.textContent)) footEl.textContent=FOOT_LISTENING; }
+      else if(ev.state==='resting') footEl.textContent=STATES.resting.foot;
+      else if(footEl.textContent===FOOT_LISTENING) footEl.textContent='';          // Manu is thinking or talking now STATES[ev.state] && (STATES.showing.doc = !!lastFigure); $('doc').classList.toggle('on', (ev.state==='showing'||ev.state==='speakshow') && !!lastFigure); break;
     case 'caption': trAdd(ev.whose, ev.text, ev.partial); if(ev.whose==='worker'){ lineEl.textContent=ev.text; lineEl.className='theirs'; } else { lineEl.textContent=ev.text; lineEl.className=''; subEl.textContent=''; if(!ev.partial && voice && voice.kind==='browser') voice.say(ev.text); } break;
     case 'figure':
       if(gallery.length){                                   // a gallery is up: follow the steps instead of replacing it

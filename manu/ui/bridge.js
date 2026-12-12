@@ -171,17 +171,21 @@ export function createBridge({ apply, base, machine, foot }) {
     if (S.starting) return S.starting;
     S.starting = (async () => {
       try {
-        const cfg = await post(base, "/token", { sid: sessionStorage.getItem("manu_sid") || "", machine });
-        sessionStorage.setItem("manu_sid", cfg.sid); S.cfg = cfg;
+        // the token, the microphone and the audio worklet are fetched side by side, so a tap gets to "listening" sooner
+        const tokP = post(base, "/token", { sid: sessionStorage.getItem("manu_sid") || "", machine }).then(v => ({ v }), e => ({ e }));
         S.outCtx = new AudioContext({ sampleRate: 24000 });
-        let micOk = false;
-        if (mic) {
+        const micP = !mic ? Promise.resolve(false) : (async () => {
           try {
             S.micCtx = new AudioContext({ sampleRate: 16000 });
-            S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
-            await S.micCtx.audioWorklet.addModule("capture-worklet.js"); micOk = true;
-          } catch { if (foot) foot("No microphone — you can type below"); }
-        }
+            const [stream] = await Promise.all([
+              navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }),
+              S.micCtx.audioWorklet.addModule("capture-worklet.js")]);
+            S.stream = stream; return true;
+          } catch { if (foot) foot("No microphone — you can type below"); return false; }
+        })();
+        const [tok, micOk] = await Promise.all([tokP, micP]);
+        if (tok.e) throw tok.e;
+        const cfg = tok.v; sessionStorage.setItem("manu_sid", cfg.sid); S.cfg = cfg;
         await new Promise((resolve, reject) => {
           const ws = new WebSocket(WS + encodeURIComponent(cfg.token)); S.ws = ws;
           ws.onopen = () => ws.send(JSON.stringify({ setup: {

@@ -1,0 +1,141 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@page{size:960px 540px;margin:0}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Calibri,"Segoe UI",Arial,sans-serif;color:#1F2023;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.s{width:960px;height:540px;position:relative;overflow:hidden;page-break-after:always;background:#fff}
+.hd{position:absolute;left:0;top:0;right:0;height:57px;background:linear-gradient(90deg,#00316C 0%,#07203F 27%,#0C0E1A 50%,#1C0F19 73%,#320E18 100%);color:#fff;display:flex;align-items:center;font-size:12.5px}
+.hd b{font-size:15.5px;letter-spacing:.02em}
+.hd .ys{position:absolute;left:38px}.hd .bw{position:absolute;left:182px;font-size:17.5px;font-weight:700}.hd .gc{position:absolute;left:470px;font-size:11px}.hd .h2s{position:absolute;left:758px;font-size:11px}
+.ft{position:absolute;left:0;right:0;bottom:0;height:15px;background:linear-gradient(90deg,#00316C,#07203F 27%,#0C0E1A 50%,#1C0F19 73%,#320E18)}
+.bd{position:absolute;left:43px;right:43px;top:80px;bottom:24px}
+h1{font-size:27px;font-weight:700;margin-bottom:8px;color:#1F2023}
+p.lead{font-size:14.6px;line-height:1.38;margin-bottom:14px}
+.row{display:grid;gap:10px}
+.card{border-radius:7px;padding:11px 14px;background:#F0F3F4;font-size:13px;line-height:1.3}
+.card.b{background:#E8F0FE}
+.card .t{color:#1A73E8;font-weight:700;font-size:15px;margin-bottom:6px}
+.card .k{color:#1F2023;font-weight:700;font-size:14px;margin-bottom:5px}
+.big{font-size:37px;font-weight:700;color:#1A73E8;line-height:1;margin-bottom:9px}
+.tag{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.06em;padding:2px 7px;border-radius:9px;margin-bottom:6px}
+.done{background:#E6F4EA;color:#137333}.wip{background:#FEF7E0;color:#B06000}
+.note{font-size:11.6px;color:#4A4F55;line-height:1.35}
+.g{color:#178038;font-weight:700}.o{color:#B06000;font-weight:700}.bl{color:#1A73E8;font-weight:700}
+ul{list-style:none}li{position:relative;padding-left:15px;margin:0 0 5px;font-size:13.2px;line-height:1.28}
+li:before{content:"";position:absolute;left:2px;top:7px;width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.55}
+.arrow{display:flex;align-items:center;justify-content:center;color:#5F6368;font-size:20px}
+code,.mono{font-family:Consolas,"Courier New",monospace;font-weight:700;font-size:13.5px}
+.box{border-radius:7px;padding:10px 14px;background:#E8F0FE;font-size:12.2px;line-height:1.38}
+</style></head><body>
+
+<!-- ====== 2 BRIEF ====== -->
+<div class="s"><div class="hd"><b class="ys">YOURSTORY</b><span class="bw">Build with ✦ Google Gemini</span><span class="gc">WITH SUPPORT FROM Google Cloud</span><span class="h2s">POWERED BY H2S</span></div>
+<div class="bd">
+<h1>Brief about the Idea: Manu, your manufacturing assistant</h1>
+<p class="lead">Workers on the shop floor hit problems every day, and with gloves on and greasy hands they can't stop to look things up in a manual. <b>Manu</b> is a voice-first assistant they simply talk to, in English, Tamil, Hindi or a mix. Gemini Live is its ears and mouth; Manu's own rule-based "brain" decides every plant fact from the plant's manuals, so safety steps, alarm causes and procedures never come from the model's guesswork. After a spoken read-back and a clear "yes", Manu raises fault tickets and purchase requests and saves fix notes.</p>
+<div class="row" style="grid-template-columns:repeat(4,1fr);margin-bottom:10px">
+ <div class="card b"><div class="t">1&nbsp; Speak</div>Any language or mix, hands-free; interrupt any time. Typing works too.</div>
+ <div class="card b"><div class="t">2&nbsp; Understand</div>Gemini Live hears the intent and language and calls Manu's tools.</div>
+ <div class="card b"><div class="t">3&nbsp; Ground</div>Answers only from the plant's manuals, past repairs and stock, with the page on screen.</div>
+ <div class="card b"><div class="t">4&nbsp; Act</div>Step-by-step procedures with a lockout gate; tickets after read-back and "yes".</div>
+</div>
+<div class="row" style="grid-template-columns:repeat(4,1fr)">
+ <div class="card"><div class="big">12</div>plant manuals and SOPs: 15 step-by-step procedures, 45 figures</div>
+ <div class="card"><div class="big">240</div>closed breakdown work orders, used as "what fixed it before"</div>
+ <div class="card"><div class="big">24</div>spare parts tracked for stock, minimums and purchase requests</div>
+ <div class="card"><div class="big">5</div>languages: English, Tamil, Hindi, Tanglish and Hinglish</div>
+</div>
+<p class="note" style="margin-top:11px"><span class="g">Live now:</span> deployed on Google Cloud Run (asia-south1), worker app and admin console, with a 100-second recorded demo.&nbsp;&nbsp; <span class="o">Next stage:</span> merge with the team's RAG copilot for large document sets and role-based access.</p>
+</div><div class="ft"></div></div>
+
+<!-- ====== 3 FEATURES ====== -->
+<div class="s"><div class="hd"><b class="ys">YOURSTORY</b><span class="bw">Build with ✦ Google Gemini</span><span class="gc">WITH SUPPORT FROM Google Cloud</span><span class="h2s">POWERED BY H2S</span></div>
+<div class="bd">
+<h1>List of features offered by the solution</h1>
+<div class="row" style="grid-template-columns:repeat(4,1fr);grid-template-rows:1fr 1fr;height:372px;margin-top:4px">
+ <div class="card"><span class="tag done">DONE</span><div class="k">Voice to voice</div>Gemini Live audio in and out, with barge-in. A one-time token per session: the API key never reaches the browser.</div>
+ <div class="card"><span class="tag done">DONE</span><div class="k">Speaks the worker's language</div>English, Tamil, Hindi and code-mixed Tanglish and Hinglish. Part numbers and alarm codes kept exact.</div>
+ <div class="card"><span class="tag done">DONE</span><div class="k">Manual answers, shown</div>Quotes figures exactly from 12 manuals, names the page, and puts tables, pages and figures on screen. Tap to zoom.</div>
+ <div class="card"><span class="tag done">DONE</span><div class="k">Step-by-step procedures</div>15 procedures read one step at a time, with the matching picture. Lockout (LOTO) checks need an explicit "yes".</div>
+ <div class="card"><span class="tag done">DONE</span><div class="k">Stock and purchase requests</div>"Check the stocks" lists parts below minimum, worst first. Purchase requests (PR-…) after a read-back card.</div>
+ <div class="card"><span class="tag done">DONE</span><div class="k">Fault tickets</div>Work orders (WO-…) read back on a card and raised by a spoken "yes" or a tap. The card closes itself in 5 s.</div>
+ <div class="card"><span class="tag done">DONE</span><div class="k">Past repairs and fix notes</div>What fixed an alarm before, from 240 work orders. A technician's "I fixed it by…" becomes a fix note, used after admin approval.</div>
+ <div class="card"><span class="tag done">DONE</span><div class="k">Admin console</div>Live view of every conversation, tickets, fix-note review, append-only audit log, and pilot metrics with CSV and JSON export.</div>
+</div>
+<p class="note" style="margin-top:12px">Also done: latency readout on the worker screen, transcript drawer, End button, first-visit intro, and a phone layout. All features run on the deployed site and appear in the demo video.</p>
+</div><div class="ft"></div></div>
+
+<!-- ====== 4 ARCHITECTURE ====== -->
+<div class="s"><div class="hd"><b class="ys">YOURSTORY</b><span class="bw">Build with ✦ Google Gemini</span><span class="gc">WITH SUPPORT FROM Google Cloud</span><span class="h2s">POWERED BY H2S</span></div>
+<div class="bd">
+<h1>Architecture and agent design (blue = Google Gemini / Cloud, grey = Manu)</h1>
+<div style="display:grid;grid-template-columns:1fr 24px 1fr 24px 1fr 24px 1fr;height:132px;margin-top:6px">
+ <div class="card" style="border:1.3px solid #C6CACE"><div class="k">Worker app</div>Browser or phone: mic and speaker, orb, live captions, manual panel, ticket card, typing fallback</div>
+ <div class="arrow">→</div>
+ <div class="card b" style="border:1.3px solid #4A8BEA"><div class="t">Gemini Live</div><span class="mono" style="font-size:12px">gemini-3.8-live</span>: speech in and out, language, barge-in, tool calls. One-time token per session</div>
+ <div class="arrow">→</div>
+ <div class="card" style="border:1.3px solid #C6CACE"><div class="k">Manu brain</div>Procedures, lockout gate, stock, tickets, past repairs. Every plant fact comes from here</div>
+ <div class="arrow">→</div>
+ <div class="card" style="border:1.3px solid #C6CACE"><div class="k">Plant store</div>SQLite: manuals, figures, procedures, spares, work orders, tickets, fix notes, append-only audit</div>
+</div>
+<div class="bl" style="font-size:15.5px;margin:13px 0 8px">Tools Gemini can call</div>
+<div class="row" style="grid-template-columns:repeat(5,1fr);height:118px">
+ <div class="card"><div class="mono" style="margin-bottom:6px">ask_plant</div>Every plant fact, and every reply during a walkthrough or confirmation</div>
+ <div class="card"><div class="mono" style="margin-bottom:6px">search_manuals</div>Finds passages across the 12 manuals, with the source page</div>
+ <div class="card"><div class="mono" style="margin-bottom:6px">show_manual</div>Puts a table, page, figure or every picture of a procedure on screen</div>
+ <div class="card"><div class="mono" style="margin-bottom:6px">end_conversation</div>Closes panels, releases the mic, returns to rest</div>
+ <div class="card b"><div class="k">Safety guards</div>A tool call counts only if new worker speech was heard; fillers ignored; "yes" must be explicit</div>
+</div>
+<p class="note" style="margin-top:12px"><span class="bl">Google Cloud Run</span> (asia-south1): one container serves the worker app and the admin console on one port, kept warm. Keys are Cloud Run settings, never in the image. If the brain has no source, Manu says so instead of guessing.</p>
+</div><div class="ft"></div></div>
+
+<!-- ====== 5 STATUS ====== -->
+<div class="s"><div class="hd"><b class="ys">YOURSTORY</b><span class="bw">Build with ✦ Google Gemini</span><span class="gc">WITH SUPPORT FROM Google Cloud</span><span class="h2s">POWERED BY H2S</span></div>
+<div class="bd">
+<h1>Pilot status, demo plan and metrics</h1>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;height:276px;margin-top:4px">
+ <div class="card" style="padding:12px 16px"><div class="g" style="font-size:15.5px;margin-bottom:8px">Done and verified</div><ul>
+  <li>Deployed and live on Google Cloud Run, behind an access code</li>
+  <li>Real-microphone tests: tickets and purchase requests raised by a spoken "yes"; End button</li>
+  <li>Full walkthrough on the live site: Tanglish fault help, past repairs, figures, stock, purchase request, fix note, 9-step reset, work order</li>
+  <li>Latency chip (time to first reply) and pilot metrics in the console</li>
+  <li>Fix notes reviewed and approved in the console; append-only audit log</li>
+  <li>100-second demo video with narration recorded on the live site</li></ul></div>
+ <div class="card" style="padding:12px 16px"><div class="o" style="font-size:15.5px;margin-bottom:8px">Still to do</div><ul>
+  <li>Language carry-over: after a Tanglish question, Manu can keep replying in Tamil to English</li>
+  <li>Read part numbers like SP-SW-11 the same way every time</li>
+  <li>Persistent database (Cloud SQL); today data resets on each deploy</li>
+  <li>Worker sign-in and roles; connect tickets to the plant's CMMS / ERP</li>
+  <li>Plant-noise tests, wake word and offline mode</li>
+  <li>Measured pilot outcomes: latency p50/p95, answer accuracy, cost per resolved query</li></ul></div>
+</div>
+<div class="box" style="margin-top:12px"><span class="bl">Live demo:</span> Tanglish alarm question → answer with the manual table on screen → past repairs → reset pictures → stock check → purchase request, read back, "yes" → fix note → E-401 reset walked step by step → work order on "yes" → console: live view, metrics, fix-note approval, audit log.<br>
+<span class="bl">Deployment:</span> Cloud Run, 1 GiB, one instance kept warm; cost is mainly Gemini Live usage, shown per resolved query in the console's pilot metrics.</div>
+</div><div class="ft"></div></div>
+
+<!-- ====== 6 ROADMAP ====== -->
+<div class="s"><div class="hd"><b class="ys">YOURSTORY</b><span class="bw">Build with ✦ Google Gemini</span><span class="gc">WITH SUPPORT FROM Google Cloud</span><span class="h2s">POWERED BY H2S</span></div>
+<div class="bd">
+<h1>Scope and roadmap: from prototype to plant pilot</h1>
+<div class="row" style="grid-template-columns:repeat(3,1fr);height:300px;margin-top:6px;gap:14px">
+ <div class="card b" style="padding:13px 16px"><div class="t">Now: hackathon prototype</div><ul>
+  <li>One machine line (CNC), 12 manuals, 240 past work orders, 24 spares</li>
+  <li>Voice in 5 languages; procedures with lockout gate</li>
+  <li>Fault tickets, purchase requests, fix notes, all behind a read-back and "yes"</li>
+  <li>Admin console with live view, audit and pilot metrics</li>
+  <li>Live on Cloud Run</li></ul></div>
+ <div class="card" style="padding:13px 16px"><div class="k" style="font-size:15px">Next: pilot at one plant</div><ul>
+  <li>Fix the language carry-over and part-number reading</li>
+  <li>Cloud SQL, worker sign-in and roles per department</li>
+  <li>Merge with the team's RAG copilot: hybrid retrieval for large document sets, citations, RBAC</li>
+  <li>Tickets into the plant's CMMS / ERP</li>
+  <li>Measure latency, accuracy and cost with real shifts</li></ul></div>
+ <div class="card" style="padding:13px 16px"><div class="k" style="font-size:15px">Later: scale</div><ul>
+  <li>More machines and plants; manuals added through the console</li>
+  <li>Wake word, noise-robust headsets, offline fallback</li>
+  <li>Approved fix notes become shared plant knowledge</li>
+  <li>Supervisor insights: repeat faults, downtime and stock risks</li>
+  <li>More Indian languages</li></ul></div>
+</div>
+<p class="note" style="margin-top:12px"><span class="g">Why it matters:</span> answers at the machine without taking gloves off, the same safe procedure every time, and every ticket and fix captured for the office, with Gemini doing the listening and speaking and the plant's own documents deciding the facts.</p>
+</div><div class="ft"></div></div>
+</body></html>

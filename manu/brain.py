@@ -24,8 +24,9 @@ def _shared():
     return _db, _ret
 
 _TICKET_LEAD = re.compile(r"^\s*(?:(?:please|can you|could you|i want to|i need to|i'd like to|let's|lets)\s+)*(?:raise|create|open|log|file|make|submit|put in|register)?\s*"
-                          r"(?:me\s+)?(?:a\s+|an\s+)?(?:new\s+)?(?:ticket|work order|wo|complaint|fault(?: log)?)\s*(?:for|about|on|regarding|that|:|,|-)?\s*(?:the\s+)?", re.I)
-_PRIORITY_PHRASE = re.compile(r"[,.]?\s*(?:with\s+|at\s+|it'?s\s+|it is\s+|make it\s+)?(?:critical|high|medium|low|urgent)(?:\s+priority)?\s*[.!]?\s*$|\b(?:critical|high|medium|low|urgent)\s+priority\b", re.I)
+                          r"(?:me\s+)?(?:a\s+|an\s+)?(?:new\s+)?(?:(?:fault|breakdown|maintenance)\s+(?=ticket|work order|complaint))?(?:ticket|work order|wo|complaint|fault(?: log)?)\s*(?:for|about|on|regarding|that|:|,|-)?\s*(?:the\s+)?", re.I)
+_PRIORITY_PHRASE = re.compile(r"[,.]?\s*priority\s*(?:is|of|:|as)?\s*(?:critical|high|medium|low|urgent)\s*[.!]?\s*$|[,.]?\s*(?:with\s+|at\s+|it'?s\s+|it is\s+|make it\s+)?(?:critical|high|medium|low|urgent)(?:\s+priority)?\s*[.!]?\s*$|\b(?:critical|high|medium|low|urgent)\s+priority\b", re.I)
+_TICKET_TAIL = re.compile(r"[.,;!]?\s*(?:so\s+)?(?:please\s+)?(?:raise|create|open|log|file|submit)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:new\s+)?(?:(?:fault|breakdown|maintenance)\s+)?(?:ticket|work order|complaint)\b.*$", re.I)
 _TICKET_STOP = set("raise create open log file make submit ticket work order complaint fault please can could you for about on regarding the a an new it its is this that machine priority high medium low urgent critical me need want".split())
 
 from plant_helper.gate import Gate
@@ -91,7 +92,9 @@ class ManuSession(Session):
             try: f = super()._fields_from(text)
             finally: self.last_alarm = saved
             desc = _PRIORITY_PHRASE.sub("", _TICKET_LEAD.sub("", text, count=1)).strip(" ,.:-")
-            if desc: f["fault"] = desc[0].upper() + desc[1:]
+            m = _TICKET_TAIL.search(desc)
+            if m and m.start() > 0: desc = desc[:m.start()].strip(" ,.:-")      # "<the fault>. Raise a ticket"
+            if desc and desc.lower() not in ("it", "this", "that", "them", "for it", "for this"): f["fault"] = desc[0].upper() + desc[1:]
             return f
         return super()._fields_from(text)
 
@@ -164,7 +167,7 @@ def _parts_named(text, segs=None, prefer=()) -> list:
     db, _ = _shared()
     keys = [k for k, kd in identifiers.scan(text) if kd == "part"]
     if segs is not None:
-        for k in keys: segs[k] = next((g for g in re.split(r",|;|&|and|plus", text, flags=re.I) if k.lower() in g.lower()), text)
+        for k in keys: segs[k] = next((g for g in re.split(r",|;|&|\band\b|\bplus\b", text, flags=re.I) if k.lower() in g.lower()), text)
     generic = {"stock", "stocks", "minimum", "spare", "spares", "part", "parts", "order", "purchase", "request", "ticket", "raise", "need", "more",
                "items", "item", "them", "these", "those", "please", "procure", "procurement", "buy", "place", "critical", "urgent", "priority", "high", "medium"}
     generic |= {"the", "and", "for", "all", "get", "can", "you", "its", "our", "new", "some", "few", "also", "with", "want", "like", "that", "this"}

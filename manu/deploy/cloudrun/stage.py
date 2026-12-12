@@ -4,7 +4,7 @@ import os, shutil, sys, pathlib
 HERE = pathlib.Path(__file__).resolve().parents[2]                      # D:\mistri
 PARENT = pathlib.Path(os.environ.get("PLANT_PARENT") or r"D:\build with gemini")
 OUT = pathlib.Path(sys.argv[1]).resolve()
-SKIP_DIRS = {".venv", ".git", "__pycache__", "node_modules", ".impeccable", "recordings", "design", "tests"}
+SKIP_DIRS = {".venv", ".git", "__pycache__", "node_modules", ".impeccable", "recordings", "design", "tests", "demo", "submission"}
 SKIP_FILES = {".env", "plant_backup.db", "reply.wav", "step3_talk,py", "minimal_test.py", "run.ps1"}
 
 def copy(src, dest):
